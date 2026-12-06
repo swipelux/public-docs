@@ -27,7 +27,6 @@ export const INTERNAL_ONLY_PROBLEM_CODES = Object.freeze([
 
 export const FORBIDDEN_GENERATED_TERMS = Object.freeze([
   "blindpay",
-  "sumsub",
   "onemoney",
   "one money",
   "dfns",
