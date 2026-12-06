@@ -1,4 +1,5 @@
 import { canonicalHash, HTTP_METHODS } from "./openapi.mjs";
+import { findProviderNames } from "./provider-names.mjs";
 
 export const ERROR_CATEGORIES = Object.freeze([
   "Request and authentication",
@@ -26,13 +27,6 @@ export const INTERNAL_ONLY_PROBLEM_CODES = Object.freeze([
 ]);
 
 export const FORBIDDEN_GENERATED_TERMS = Object.freeze([
-  "blindpay",
-  "onemoney",
-  "one money",
-  "dfns",
-  "fireblocks",
-  "banxa",
-  "wert",
   "watchtower",
   "/internal/",
   "service token",
@@ -798,9 +792,10 @@ export function formattedJson(value) {
 
 export function assertNoForbiddenGeneratedTerms(text) {
   const normalized = text.toLowerCase();
-  const matches = FORBIDDEN_GENERATED_TERMS.filter((term) =>
-    normalized.includes(term),
-  );
+  const matches = [
+    ...FORBIDDEN_GENERATED_TERMS.filter((term) => normalized.includes(term)),
+    ...findProviderNames(text),
+  ];
   if (matches.length > 0) {
     throw new Error(`Generated errors content contains forbidden terms: ${matches.join(", ")}`);
   }

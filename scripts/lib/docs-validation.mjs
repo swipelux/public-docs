@@ -6,6 +6,8 @@ import {
 import frontMatter from "front-matter";
 import ignore from "ignore";
 
+import { findProviderNames } from "./provider-names.mjs";
+
 export const SOURCE_COMMIT =
   "b4c9b5b7101ec03e01424259f58a5c8763ea489b";
 
@@ -934,6 +936,11 @@ export function validatePublishedText(path, text, options = {}) {
     if (pattern.test(value)) errors.push(`${path}: ${label}`);
   }
 
+  const english = !TRANSLATED_LOCALES.includes(possibleLocale);
+  for (const name of findProviderNames(value, { english })) {
+    errors.push(`${path}: provider name ${name}`);
+  }
+
   const secretPattern = /\bsk\.(?:live|sbx)\.([A-Za-z0-9_-]{8,})\b/g;
   for (const match of value.matchAll(secretPattern)) {
     const suffix = match[1];
@@ -1566,8 +1573,34 @@ export function collectJsonStrings(
   return output;
 }
 
+function collectJsonKeys(value, pointer = "", output = [], ancestors = new WeakSet()) {
+  if (!value || typeof value !== "object" || ancestors.has(value)) return output;
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value)) {
+      value.forEach((item, index) =>
+        collectJsonKeys(item, `${pointer}/${index}`, output, ancestors),
+      );
+    } else {
+      for (const key of Object.keys(value).sort(compareStrings)) {
+        const keyPointer = `${pointer}/${escapeJsonPointer(key)}`;
+        output.push({ pointer: keyPointer, key });
+        collectJsonKeys(value[key], keyPointer, output, ancestors);
+      }
+    }
+  } finally {
+    ancestors.delete(value);
+  }
+  return output;
+}
+
 export function validatePublishedJsonStrings(path, value) {
   const errors = [];
+  for (const { pointer, key } of collectJsonKeys(value)) {
+    for (const name of findProviderNames(key)) {
+      errors.push(`${path}#${pointer}: provider name ${name} in a key`);
+    }
+  }
   for (const { pointer, value: stringValue } of collectJsonStrings(value)) {
     errors.push(
       ...validatePublishedText(`${path}#${pointer}`, stringValue, {
