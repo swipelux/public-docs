@@ -697,6 +697,9 @@ test("copies the exact approved redirect pairs without internal metadata", () =>
 test("links only to the verified public company, dashboard, support, and legal destinations", () => {
   const approvedDestinations = new Set([
     "https://www.swipelux.com",
+    "https://www.swipelux.com/products/accounts",
+    "https://www.swipelux.com/coverage",
+    "https://www.swipelux.com/blog",
     "https://www.swipelux.app",
     "mailto:support@swipelux.com",
     "https://www.swipelux.com/legal/privacy-policy",
@@ -718,7 +721,11 @@ test("links only to the verified public company, dashboard, support, and legal d
   for (const { navbar, footer } of chrome) {
     assert.deepEqual(
       navbar.links.map(({ href }) => href),
-      ["https://www.swipelux.com", "mailto:support@swipelux.com"],
+      [
+        "https://www.swipelux.com",
+        "https://www.swipelux.com/blog",
+        "mailto:support@swipelux.com",
+      ],
     );
     assert.deepEqual(
       { type: navbar.primary.type, href: navbar.primary.href },
@@ -726,7 +733,7 @@ test("links only to the verified public company, dashboard, support, and legal d
     );
     assert.deepEqual(footer.socials, approvedSocials);
     const footerLinks = footer.links.flatMap(({ items }) => items);
-    assert.equal(footerLinks.length, 6);
+    assert.equal(footerLinks.length, 9);
     for (const { label, href } of [...navbar.links, navbar.primary, ...footerLinks]) {
       assert.ok(approvedDestinations.has(href), `${label} links to ${href}`);
       assert.notEqual(label.trim(), "");
