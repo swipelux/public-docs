@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
-import { getDefaultNavigation } from "../scripts/lib/docs-validation.mjs";
+import {
+  getDefaultNavigation,
+  TRANSLATED_LOCALES,
+} from "../scripts/lib/docs-validation.mjs";
 import { assertPages, readPage } from "./helpers/content.mjs";
 import { createOpenApiValidator } from "./helpers/openapi-validation.mjs";
 
@@ -1039,4 +1042,19 @@ test("keeps public workflow prose concise, current, and free of retired guidance
       assert.doesNotMatch(match[1], /\.mdx?(?:#|$)/);
     }
   }
+});
+
+test("documents Tron issued wallets as USDT only in every locale", () => {
+  for (const prefix of ["", ...TRANSLATED_LOCALES.map((locale) => `${locale}/`)]) {
+    const sendFunds = readPage(`${prefix}integration/send-funds`);
+    const tronLine = sendFunds.split("\n").find((line) => line.includes("stablecoin_transfers") && line.includes("Tron"));
+    assert.ok(tronLine, `${prefix}integration/send-funds.mdx must explain Tron wallets`);
+    assert.match(tronLine, /`"currency": "USDT"`/, `${prefix}integration/send-funds.mdx must issue Tron wallets in USDT`);
+    assert.match(tronLine, /`"network": "tron"`/, `${prefix}integration/send-funds.mdx must name the tron network`);
+    assert.match(tronLine, new RegExp(`\\(/${prefix}integration/accounts#create-the-account\\)`));
+
+    const migration = readPage(`${prefix}api-reference/versioning/migrate-to-v3`);
+    assert.match(migration, /`avalanche`[,、] ?`solana`[,、] ?`tron`/, `${prefix}migrate-to-v3.mdx must list every account network`);
+  }
+  assert.doesNotMatch(readPage("integration/send-funds"), /cannot create new issued wallets on Tron/i);
 });
