@@ -1397,9 +1397,10 @@ test("commits the complete approved page and frozen source inventories", () => {
   assert.equal(CANONICAL_NAVIGATION_PAGES.length, 50);
   assert.equal(TRANSLATED_LOCALES.length, 16);
   assert.equal(LOCALIZED_HOME_PAGES.length, 16);
-  assert.equal(LOCALIZED_NAVIGATION_PAGES.length, 608);
-  assert.equal(REQUIRED_NAVIGATION_PAGES.length, 675);
-  assert.equal(REQUIRED_PUBLISHED_PAGES.length, 675);
+  // 16 languages times 28 translated pages: the compliance pages are English-only.
+  assert.equal(LOCALIZED_NAVIGATION_PAGES.length, 448);
+  assert.equal(REQUIRED_NAVIGATION_PAGES.length, 515);
+  assert.equal(REQUIRED_PUBLISHED_PAGES.length, 515);
   assert.equal(FROZEN_SOURCE_PAGES.length, 59);
   assert.equal(Object.keys(FROZEN_MIGRATION_DECISIONS).length, 59);
   assert.equal(EXPECTED_REDIRECT_SOURCES.length, 66);
