@@ -227,7 +227,7 @@ flowchart LR
 | `POST /v1/customers`, `POST /v1/customers/business`, `POST /v2/customers` | `POST /v3/customers` (one endpoint, `type: individual \| business`) |
 | `GET/PUT/DELETE /v1/customers/{id}`, `/v1/customers/business/{id}`, `/v2/customers/{customerId}` | `GET/PATCH/DELETE /v3/customers/{customerId}` |
 | `GET /v1/customers` (list) | `GET /v3/customers` (cursor-paged, embeds capability summaries) |
-| `GET /v1/customers/balances` (batch), `GET /v1/customers/{id}/balances` | No balance endpoint, balances live on issued wallet accounts: read `balances` on `GET /v3/customers/{customerId}/accounts/{accountId}` |
+| `GET /v1/customers/balances` (batch), `GET /v1/customers/{id}/balances` | No balance endpoint, balances live on issued wallet accounts: `GET /v3/customers/{customerId}/accounts?includeBalances=true` returns the `balances` of every wallet of a customer in one call, and `GET /v3/customers/{customerId}/accounts/{accountId}` always includes them. There is no merchant-wide batch read |
 | `POST/GET .../shareholders` (v1 business) | `POST/GET /v3/customers/{customerId}/related-parties` (plus `GET/PATCH/DELETE .../related-parties/{relatedPartyId}`) |
 | `POST /v1/customers/business/{id}/kyb` (submit), `GET .../kyb` (status) | No KYB submit call, request a capability (2.2) and answer its tasks (2.3); the verdict surfaces as capability and task state |
 | `POST /v1/customers/{id}/kyc`, `.../kyc/import`, SDK token endpoints | Task system (2.3); hosted verification appears as `verificationSessions` inside tasks |
@@ -314,13 +314,13 @@ Every legacy document surface maps to the same replacement: read `GET /v3/custom
 | `GET/POST /v1/customers/business/{id}/documents` (plus `PUT/DELETE .../{docId}`) | `GET /v3/.../tasks` plus `POST .../tasks/{taskId}/submissions` |
 | `GET/POST .../shareholders/{shareholderId}/documents` (plus `GET/PUT/DELETE .../{docId}`) | `GET /v3/.../tasks` plus `POST .../tasks/{taskId}/submissions` |
 | `GET/POST/DELETE /v2/.../documents` (plus `/{documentId}`) | `GET /v3/.../tasks` plus `POST .../tasks/{taskId}/submissions` |
-| `POST /v2/.../documents/upload-token` plus `POST /v2/documents/direct-upload` | Upload directly with your API key (below), or send a fresh direct-upload `storageKey` as JSON to `POST /v3/.../documents` within five minutes |
+| `POST /v2/.../documents/upload-token` plus `POST /v2/documents/direct-upload` | Same flow on v3: `POST /v3/customers/{customerId}/documents/upload-token`, then `POST /v3/documents/direct-upload` with that token, then send the returned `storageKey` as JSON to `POST /v3/.../documents` within five minutes. Or upload directly with your API key (below) |
 | `POST /v1/customers/documents/upload`, `POST /v1/document` (legacy intakes) | Gone, upload directly with your API key (below) |
 | `POST /v1/customers/{id}/kyc` plus SDK tokens | Task `verificationSessions` (hosted verification); no direct "start KYC" call |
 
 Around that loop:
 
-- **Raw file storage**: `POST/GET/DELETE /v3/customers/{customerId}/documents` (plus `/{documentId}` and `GET .../{documentId}/download`), upload once with your API key, then reference document ids in submission answers. This replaces every upload-token and direct-upload intake. `POST .../documents` also accepts a JSON body (`storageKey`, `fileName`, `type`) that consumes a still-fresh customer-scoped reference from `POST /v2/documents/direct-upload`, so parked uploads migrate without re-sending bytes. Every v3 document resource carries `contentSha256` (`sha256:<hex>`, or `null` for documents stored before digests were recorded), so you can detect a re-upload of a byte-identical file.
+- **Raw file storage**: `POST/GET/DELETE /v3/customers/{customerId}/documents` (plus `/{documentId}` and `GET .../{documentId}/download`), upload once with your API key, then reference document ids in submission answers. This replaces every v1 and v2 document intake. For files too large to pass through your own backend (up to 25 MB), mint a short-lived token with `POST .../documents/upload-token` and send the bytes from the client to `POST /v3/documents/direct-upload`. `POST .../documents` accepts a JSON body (`storageKey`, `fileName`, `type`) that consumes the still-fresh reference this returns. A reference from `POST /v2/documents/direct-upload` is accepted the same way, so parked uploads migrate without re-sending bytes. Every v3 document resource carries `contentSha256` (`sha256:<hex>`, or `null` for documents stored before digests were recorded), so you can detect a re-upload of a byte-identical file.
 - **Net-new reads**: `GET /v3/tasks` (merchant-wide inbox), `GET /v3/transfers/{transferId}/tasks`, `GET .../tasks/{taskId}/history`, `GET .../tasks/{taskId}/submissions` (plus `/{submissionId}`).
 
 Submission (illustrative):
@@ -372,7 +372,7 @@ Create, discriminated on `origin` plus `type`. Issued bank accounts take a singl
 
 - `country` on issued bank accounts is optional (defaulted per method); on external **bank** accounts provide it explicitly. Wallet accounts carry no country at all.
 - `settlement.accountId` is required on issued bank accounts: it names the issued wallet account that receives settled funds from deposits into the bank account.
-- Issued accounts expose `details` (IBAN or routing plus account or address), versioned `routing` (deposit coordinates can rotate, always render the latest read), `fees`, and (on single-account `GET /v3/customers/{customerId}/accounts/{accountId}` for issued wallets) `balances`.
+- Issued accounts expose `details` (IBAN or routing plus account or address), versioned `routing` (deposit coordinates can rotate, always render the latest read), `fees`, and, for issued wallets, `balances` (on the single-account read, and on the list when you pass `includeBalances=true`). `balancesUnread: true` means the balance could not be read, so an empty `balances` does not mean an empty wallet: read again later.
 - Networks: `polygon`, `ethereum`, `base`, `arbitrum`, `optimism`, `bsc`, `avalanche`.
 - The capability gate applies to **issued** accounts only: creating one against a non-ready capability fails with a capability-coded error, request the capability first (2.2). External accounts need no capability (and no customer approval); they get request-schema and bank-detail validation only.
 - Issued bank accounts are born `provisioning` with `details: null`. Poll the account or watch `account.status_changed` until `ready`.
@@ -477,12 +477,12 @@ The v3 sandbox simulates the review loop end to end: create a task, submit again
 
 ### 2.9 Legacy endpoints with no v3 replacement
 
-These have no v3 replacement. Most stay on v1 unchanged (keep your existing calls); two are retired outright (see Disposition):
+These have no v3 replacement. All but the last are retired by December 24, 2026, when v1 ends (see Disposition):
 
 | Endpoint | Disposition |
 | --- | --- |
-| `GET /v1/merchant-kyb/creation-gate`, `POST /v1/merchant-kyb/{customerId}/submit`, `POST /v1/merchant-kyb/parked-url`, `POST /v1/merchant-kyb/upload-token` | Your own merchant KYB onboarding (not customer KYB), unchanged on v1 |
-| `POST /v1/merchant-wallets/get-or-create` | Merchant treasury wallet helper, unchanged on v1 |
+| `GET /v1/merchant-kyb/creation-gate`, `POST /v1/merchant-kyb/{customerId}/submit`, `POST /v1/merchant-kyb/parked-url`, `POST /v1/merchant-kyb/upload-token` | Your own company's onboarding (not customer KYB). Retired with v1, complete it in the dashboard |
+| `POST /v1/merchant-wallets/get-or-create` | Merchant treasury wallet helper. Retired |
 | `GET /v1/meta/accounts/relationships` | Retired, the recipient `relationship` enum is fixed and documented inline (2.5) |
 | `GET /v1/meta/kyb/documents` | Retired, v3 tasks declare the required documents per case via `requirements[]` (2.3); there is no static catalog |
 | `GET /statecharts` (plus `/{machineId}`, `/{machineId}/svg`, `/explorer`, `/validate`) | Version-neutral public state-machine reference pages, unchanged |

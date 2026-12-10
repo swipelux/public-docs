@@ -9,7 +9,7 @@ Migreer uw integratie van API v1 en v2 naar v3 in twee passes:
 - **Deel 1, het concept.** Lees dit eerst. v3 is een herontwerp, geen hernoeming: als u oude endpoints één-op-één in kaart brengt, werkt u tegen de API in. Tien minuten hier bespaart u later dagen.
 - **Deel 2, de API.** Endpoint-voor-endpoint mapping, voorbeeldverzoeken, toestandsmachines en een migratiechecklist.
 
-Gebaseerd op de productie-OpenAPI-specificatie ([platform.swipelux.com/openapi.json](https://platform.swipelux.com/openapi.json)). v1 en v2 blijven actief en zijn nog niet als verouderd gemarkeerd; alle nieuwe capability-, ontvanger-, task- en quoting-functionaliteit verschijnt uitsluitend in v3. Abonneer u op de webhook-gebeurtenis `api.deprecation` voor uitfaseringsberichten.
+Gebaseerd op de productie-OpenAPI-v3-specificatie ([platform.swipelux.com/openapi-v3.json](https://platform.swipelux.com/openapi-v3.json)). API v1 en v2 zijn als verouderd gemarkeerd en worden op 24 december 2026 uit dienst genomen; alle nieuwe capability-, ontvanger-, task- en quoting-functionaliteit verschijnt uitsluitend in v3. Abonneer u op de webhook-gebeurtenis `api.deprecation` voor uitfaseringsberichten.
 
 <Info>
   **Inhoud.** Deel 1: 1.1 waarom v3 bestaat, 1.2 objectmodel, 1.3 gereedheid per capability, 1.4 taakloop, 1.5 geldstromen, 1.6 toestandsmachines, 1.7 conventies, 1.8 gouden pad. Deel 2: 2.1 klanten, 2.2 capabilities, 2.3 tasks en submissions, 2.4 accounts, 2.5 ontvangers en destinations, 2.6 quotes en transfers, 2.7 webhooks, 2.8 sandbox, 2.9 legacy-endpoints, 2.10 migratievolgorde, 2.11 valkuilenchecklist.
@@ -227,7 +227,7 @@ flowchart LR
 | `POST /v1/customers`, `POST /v1/customers/business`, `POST /v2/customers` | `POST /v3/customers` (één endpoint, `type: individual \| business`) |
 | `GET/PUT/DELETE /v1/customers/{id}`, `/v1/customers/business/{id}`, `/v2/customers/{customerId}` | `GET/PATCH/DELETE /v3/customers/{customerId}` |
 | `GET /v1/customers` (lijst) | `GET /v3/customers` (cursor-gepagineerd, met ingesloten capability-samenvattingen) |
-| `GET /v1/customers/balances` (batch), `GET /v1/customers/{id}/balances` | Geen balance-endpoint, saldi staan op accounts: lees `balances` op `GET /v3/customers/{customerId}/accounts` |
+| `GET /v1/customers/balances` (batch), `GET /v1/customers/{id}/balances` | Geen balance-endpoint, saldi staan op uitgegeven wallet-accounts: `GET /v3/customers/{customerId}/accounts?includeBalances=true` geeft de `balances` van elke wallet van een klant in één oproep terug, en `GET /v3/customers/{customerId}/accounts/{accountId}` bevat ze altijd. Er is geen merchant-brede batch-read |
 | `POST/GET .../shareholders` (v1 business) | `POST/GET /v3/customers/{customerId}/related-parties` (plus `GET/PATCH/DELETE .../related-parties/{relatedPartyId}`) |
 | `POST /v1/customers/business/{id}/kyb` (indienen), `GET .../kyb` (status) | Geen KYB-indienoproep, vraag een capability aan (2.2) en beantwoord de tasks (2.3); het oordeel verschijnt als capability- en task-status |
 | `POST /v1/customers/{id}/kyc`, `.../kyc/import`, SDK-token-endpoints | Task-systeem (2.3); gehoste verificatie verschijnt als `verificationSessions` binnen tasks |
@@ -314,13 +314,13 @@ Elk legacy documentoppervlak wordt naar dezelfde vervanging gemapt: lees `GET /v
 | `GET/POST /v1/customers/business/{id}/documents` (plus `PUT/DELETE .../{docId}`) | `GET /v3/.../tasks` plus `POST .../tasks/{taskId}/submissions` |
 | `GET/POST .../shareholders/{shareholderId}/documents` (plus `GET/PUT/DELETE .../{docId}`) | `GET /v3/.../tasks` plus `POST .../tasks/{taskId}/submissions` |
 | `GET/POST/DELETE /v2/.../documents` (plus `/{documentId}`) | `GET /v3/.../tasks` plus `POST .../tasks/{taskId}/submissions` |
-| `POST /v2/.../documents/upload-token` plus `POST /v2/documents/direct-upload` | Upload direct met uw API-sleutel (hieronder), of stuur binnen vijf minuten een verse direct-upload-`storageKey` als JSON naar `POST /v3/.../documents` |
+| `POST /v2/.../documents/upload-token` plus `POST /v2/documents/direct-upload` | Dezelfde flow in v3: `POST /v3/customers/{customerId}/documents/upload-token`, dan `POST /v3/documents/direct-upload` met dat token, en stuur dan binnen vijf minuten de geretourneerde `storageKey` als JSON naar `POST /v3/.../documents`. Of upload direct met uw API-sleutel (hieronder) |
 | `POST /v1/customers/documents/upload`, `POST /v1/document` (legacy-intakes) | Vervallen, upload direct met uw API-sleutel (hieronder) |
 | `POST /v1/customers/{id}/kyc` plus SDK-tokens | Task `verificationSessions` (gehoste verificatie); geen directe "start KYC"-oproep |
 
 Rondom die loop:
 
-- **Ruwe bestandsopslag**: `POST/GET/DELETE /v3/customers/{customerId}/documents` (plus `/{documentId}` en `GET .../{documentId}/download`), upload één keer met uw API-sleutel en verwijs dan naar document-ids in submission-antwoorden. Dit vervangt elke upload-token- en direct-upload-intake. `POST .../documents` accepteert ook een JSON-body (`storageKey`, `fileName`, `type`) die een nog verse, klant-gescopete referentie van `POST /v2/documents/direct-upload` consumeert, zodat geparkeerde uploads migreren zonder bytes opnieuw te versturen. Elke v3-documentresource bevat `contentSha256` (`sha256:<hex>`, of `null` voor documenten die zijn opgeslagen voordat hashes werden vastgelegd), zodat u een nieuwe upload van een byte-identiek bestand kunt herkennen.
+- **Ruwe bestandsopslag**: `POST/GET/DELETE /v3/customers/{customerId}/documents` (plus `/{documentId}` en `GET .../{documentId}/download`), upload één keer met uw API-sleutel en verwijs dan naar document-ids in submission-antwoorden. Dit vervangt elke v1- en v2-documentintake. Voor bestanden die te groot zijn om via uw eigen backend te laten lopen (tot 25 MB), maakt u met `POST .../documents/upload-token` een kortlevend token aan en verstuurt u de bytes vanaf de client naar `POST /v3/documents/direct-upload`. `POST .../documents` accepteert een JSON-body (`storageKey`, `fileName`, `type`) die de nog verse referentie consumeert die deze upload teruggeeft. Een referentie van `POST /v2/documents/direct-upload` wordt op dezelfde manier geaccepteerd, zodat geparkeerde uploads migreren zonder bytes opnieuw te versturen. Elke v3-documentresource bevat `contentSha256` (`sha256:<hex>`, of `null` voor documenten die zijn opgeslagen voordat hashes werden vastgelegd), zodat u een nieuwe upload van een byte-identiek bestand kunt herkennen.
 - **Geheel nieuw**: `GET /v3/tasks` (merchant-brede inbox), `GET /v3/transfers/{transferId}/tasks`, `GET .../tasks/{taskId}/history`, `GET .../tasks/{taskId}/submissions` (plus `/{submissionId}`).
 
 Submission (illustratief):
@@ -372,7 +372,7 @@ Aanmaken, onderscheiden op `origin` plus `type`. Uitgegeven bankrekeningen nemen
 
 - `country` op uitgegeven bankrekeningen is optioneel (standaard per methode); op externe **bankrekeningen** geeft u het expliciet op. Walletrekeningen hebben helemaal geen land.
 - `settlement.accountId` is verplicht op uitgegeven bankrekeningen: het benoemt de uitgegeven walletrekening die verrekende gelden uit stortingen op de bankrekening ontvangt.
-- Uitgegeven accounts stellen `details` (IBAN of routing plus account of adres) bloot, geversioneerd `routing` (stortingscoördinaten kunnen roteren, render altijd de nieuwste lees), `fees`, `balances`.
+- Uitgegeven accounts stellen `details` (IBAN of routing plus account of adres) bloot, geversioneerd `routing` (stortingscoördinaten kunnen roteren, render altijd de nieuwste lees), `fees` en, voor uitgegeven wallets, `balances` (bij het lezen van één account, en op de lijst wanneer u `includeBalances=true` meegeeft). `balancesUnread: true` betekent dat het saldo niet kon worden gelezen, dus een lege `balances` betekent geen lege wallet: lees later opnieuw.
 - Netwerken: `polygon`, `ethereum`, `base`, `arbitrum`, `optimism`, `bsc`, `avalanche`.
 - De capability-poort geldt alleen voor **uitgegeven** accounts: er een maken tegen een niet-ready capability mislukt met een capability-gecodeerde fout, vraag eerst de capability aan (2.2). Externe accounts hebben geen capability nodig (en geen klantgoedkeuring); ze krijgen alleen validatie van het request-schema en de bankgegevens.
 - Uitgegeven bankrekeningen worden `provisioning` geboren met `details: null`. Poll de rekening of let op `account.status_changed` tot `ready`.
@@ -392,7 +392,7 @@ v2 kende geen recipient-concept. Als u op v2 zit en aan derden uitbetaalt, is di
 
 - **Recipient** is het wie: `individual` (voor- en achternaam) of `business` (bedrijfsnaam), met verplichte `relationship` (`employee`, `contractor`, `vendor`, `subsidiary`, `merchant`, `customer`, `landlord`, `family`, `other`). Recipients en destinations zijn enkel voor derden. Een uitbetaling aan uzelf gebruikt helemaal geen recipient: richt op een van de eigen `acc_`-rekeningen van de klant als quote `destinationId` (2.6).
 - **Destination** is het waar: getypeerd per methode, `sepa` (iban, bic optioneel), `ach` of `wire` (routing plus account), `swift` (volledige coördinaten plus optionele intermediair), `spei` (clabe), `pse`, `transfers_3_0` (cbu) enzovoort, plus wallet-destinations. Elke destination heeft een eigen status. Let op `destination.status_changed`.
-- Fiat-destinations vereisen het complete `address` van de recipient (straat, stad, postcode, land) **voor** het aanmaken. Ontbrekende onderdelen falen met `422 recipient_address_required`. Wallet-destinations slaan het adres over, maar vereisen bovenaan `ownership` (`self_custodied`, of `custodial` met een custodian-naam).
+- Fiat-destinations vereisen het complete `address` van de recipient (straat, stad, postcode, land) **voor** het aanmaken. Adressen in de VAE (`AE`) hebben geen postcode, dus laat `postalCode` daarvoor weg. Ontbrekende onderdelen falen met `422 recipient_address_required`. Wallet-destinations slaan het adres over, maar vereisen bovenaan `ownership` (`self_custodied`, of `custodial` met een custodian-naam).
 - De correctheid van de begunstigde-naam is belangrijk: ontvangende banken vergelijken de **wettelijke** naam van de rekening. Stuur exacte wettelijke voor- plus achternaam of bedrijfsnaam, geen weergavebijnaam.
 - Veldschema's per methode voor destinations staan in de OpenAPI-specificatie.
 
@@ -477,12 +477,12 @@ De v3-sandbox simuleert de beoordelingsloop van begin tot eind: maak een task, d
 
 ### 2.9 Legacy-endpoints zonder v3-vervanging
 
-Deze hebben geen v3-vervanging. De meeste blijven ongewijzigd op v1 (houd uw bestaande oproepen); twee zijn volledig uit dienst genomen (zie Behandeling):
+Deze hebben geen v3-vervanging. Alle behalve het laatste worden uiterlijk op 24 december 2026 uit dienst genomen, wanneer v1 eindigt (zie Behandeling):
 
 | Endpoint | Behandeling |
 | --- | --- |
-| `GET /v1/merchant-kyb/creation-gate`, `POST /v1/merchant-kyb/{customerId}/submit`, `POST /v1/merchant-kyb/parked-url`, `POST /v1/merchant-kyb/upload-token` | Uw eigen merchant-KYB-onboarding (geen klant-KYB), ongewijzigd op v1 |
-| `POST /v1/merchant-wallets/get-or-create` | Merchant-treasury-wallet-helper, ongewijzigd op v1 |
+| `GET /v1/merchant-kyb/creation-gate`, `POST /v1/merchant-kyb/{customerId}/submit`, `POST /v1/merchant-kyb/parked-url`, `POST /v1/merchant-kyb/upload-token` | De onboarding van uw eigen bedrijf (geen klant-KYB). Met v1 uit dienst, rond deze af in het dashboard |
+| `POST /v1/merchant-wallets/get-or-create` | Merchant-treasury-wallet-helper. Uit dienst |
 | `GET /v1/meta/accounts/relationships` | Uit dienst, de recipient `relationship`-enum staat vast en is inline gedocumenteerd (2.5) |
 | `GET /v1/meta/kyb/documents` | Uit dienst, v3-tasks declareren de vereiste documenten per geval via `requirements[]` (2.3); er is geen statische catalogus |
 | `GET /statecharts` (plus `/{machineId}`, `/{machineId}/svg`, `/explorer`, `/validate`) | Versie-neutrale publieke referentiepagina's voor toestandsmachines, ongewijzigd |
