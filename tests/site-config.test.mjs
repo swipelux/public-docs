@@ -296,9 +296,9 @@ const LOCALIZED_INTEGRATION_GROUPS = INTEGRATION_GROUPS.map((group) => ({
 const LOCALIZED_KNOWLEDGE_BASE_GROUPS = KNOWLEDGE_BASE_GROUPS.map((group) => ({
   ...group,
   pages: group.pages.filter(
-    (page) => page !== "knowledge-base/compliance/settlement-slas",
+    (page) => !page.startsWith("knowledge-base/compliance/"),
   ),
-}));
+})).filter(({ pages }) => pages.length > 0);
 
 const LOCALIZED_TAB_GROUPS = [
   [HOME_GROUP, ...LOCALIZED_INTEGRATION_GROUPS],
