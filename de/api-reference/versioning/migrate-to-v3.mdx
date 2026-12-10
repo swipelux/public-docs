@@ -9,7 +9,7 @@ Migrieren Sie Ihre Integration von API v1 und v2 in zwei Durchgängen zu v3:
 - **Teil 1, das Konzept.** Lesen Sie dies zuerst. v3 ist eine Neugestaltung, keine Umbenennung: Wenn Sie alte Endpunkte eins zu eins abbilden, arbeiten Sie gegen die API. Zehn Minuten hier sparen Ihnen später Tage.
 - **Teil 2, die API.** Endpunkt-für-Endpunkt-Mapping, Anfragebeispiele, Zustandsautomaten und eine Migrations-Checkliste.
 
-Basiert auf der Produktions-OpenAPI-Spezifikation ([platform.swipelux.com/openapi.json](https://platform.swipelux.com/openapi.json)). v1 und v2 bleiben aktiv und sind noch nicht als veraltet markiert; alle neuen Capability-, Empfänger-, Task- und Quoting-Funktionen erscheinen ausschließlich in v3. Abonnieren Sie das Webhook-Ereignis `api.deprecation`, um Abschaltmitteilungen zu erhalten.
+Basiert auf der Produktions-OpenAPI-v3-Spezifikation ([platform.swipelux.com/openapi-v3.json](https://platform.swipelux.com/openapi-v3.json)). API v1 und v2 sind als veraltet markiert und werden am 24. Dezember 2026 stillgelegt; alle neuen Capability-, Empfänger-, Task- und Quoting-Funktionen erscheinen ausschließlich in v3. Abonnieren Sie das Webhook-Ereignis `api.deprecation`, um Abschaltmitteilungen zu erhalten.
 
 <Info>
   **Inhalt.** Teil 1: 1.1 warum v3 existiert, 1.2 Objektmodell, 1.3 Bereitschaft pro Capability, 1.4 Task-Schleife, 1.5 Geldbewegung, 1.6 Zustandsautomaten, 1.7 Konventionen, 1.8 goldener Pfad. Teil 2: 2.1 Kunden, 2.2 Capabilities, 2.3 Tasks und Submissions, 2.4 Accounts, 2.5 Empfänger und Destinations, 2.6 Quotes und Transfers, 2.7 Webhooks, 2.8 Sandbox, 2.9 Legacy-Endpunkte, 2.10 Migrationsreihenfolge, 2.11 Stolperfallen-Checkliste.
@@ -227,7 +227,7 @@ flowchart LR
 | `POST /v1/customers`, `POST /v1/customers/business`, `POST /v2/customers` | `POST /v3/customers` (ein Endpunkt, `type: individual \| business`) |
 | `GET/PUT/DELETE /v1/customers/{id}`, `/v1/customers/business/{id}`, `/v2/customers/{customerId}` | `GET/PATCH/DELETE /v3/customers/{customerId}` |
 | `GET /v1/customers` (Liste) | `GET /v3/customers` (cursorbasiert, mit eingebetteten Capability-Zusammenfassungen) |
-| `GET /v1/customers/balances` (Batch), `GET /v1/customers/{id}/balances` | Kein Balance-Endpunkt, Guthaben liegen auf Accounts: lesen Sie `balances` in `GET /v3/customers/{customerId}/accounts` |
+| `GET /v1/customers/balances` (Batch), `GET /v1/customers/{id}/balances` | Kein Balance-Endpunkt, Guthaben liegen auf ausgestellten Wallet-Accounts: `GET /v3/customers/{customerId}/accounts?includeBalances=true` liefert die `balances` aller Wallets eines Kunden in einem einzigen Aufruf, und `GET /v3/customers/{customerId}/accounts/{accountId}` enthält sie immer. Es gibt keinen händlerweiten Batch-Read |
 | `POST/GET .../shareholders` (v1 Business) | `POST/GET /v3/customers/{customerId}/related-parties` (plus `GET/PATCH/DELETE .../related-parties/{relatedPartyId}`) |
 | `POST /v1/customers/business/{id}/kyb` (Übermittlung), `GET .../kyb` (Status) | Kein KYB-Übermittlungsaufruf, fordern Sie eine Capability an (2.2) und beantworten Sie ihre Tasks (2.3); das Ergebnis erscheint als Capability- und Task-Status |
 | `POST /v1/customers/{id}/kyc`, `.../kyc/import`, SDK-Token-Endpunkte | Task-System (2.3); gehostete Verifizierung erscheint als `verificationSessions` innerhalb von Tasks |
@@ -314,13 +314,13 @@ Jede alte Dokumentenoberfläche wird auf denselben Ersatz abgebildet: lesen Sie 
 | `GET/POST /v1/customers/business/{id}/documents` (plus `PUT/DELETE .../{docId}`) | `GET /v3/.../tasks` plus `POST .../tasks/{taskId}/submissions` |
 | `GET/POST .../shareholders/{shareholderId}/documents` (plus `GET/PUT/DELETE .../{docId}`) | `GET /v3/.../tasks` plus `POST .../tasks/{taskId}/submissions` |
 | `GET/POST/DELETE /v2/.../documents` (plus `/{documentId}`) | `GET /v3/.../tasks` plus `POST .../tasks/{taskId}/submissions` |
-| `POST /v2/.../documents/upload-token` plus `POST /v2/documents/direct-upload` | Laden Sie direkt mit Ihrem API-Schlüssel hoch (unten), oder senden Sie einen frischen Direct-Upload-`storageKey` innerhalb von fünf Minuten als JSON an `POST /v3/.../documents` |
+| `POST /v2/.../documents/upload-token` plus `POST /v2/documents/direct-upload` | Gleicher Ablauf in v3: `POST /v3/customers/{customerId}/documents/upload-token`, dann `POST /v3/documents/direct-upload` mit diesem Token, dann senden Sie den zurückgegebenen `storageKey` innerhalb von fünf Minuten als JSON an `POST /v3/.../documents`. Oder laden Sie direkt mit Ihrem API-Schlüssel hoch (unten) |
 | `POST /v1/customers/documents/upload`, `POST /v1/document` (Legacy-Intakes) | Entfällt, laden Sie direkt mit Ihrem API-Schlüssel hoch (unten) |
 | `POST /v1/customers/{id}/kyc` plus SDK-Tokens | Task `verificationSessions` (gehostete Verifizierung); kein direkter "KYC starten"-Aufruf |
 
 Rund um diese Schleife:
 
-- **Rohdateispeicher**: `POST/GET/DELETE /v3/customers/{customerId}/documents` (plus `/{documentId}` und `GET .../{documentId}/download`), einmal mit Ihrem API-Schlüssel hochladen, dann Dokument-Ids in Submission-Antworten referenzieren. Dies ersetzt jeden Upload-Token und jedes Direct-Upload-Intake. `POST .../documents` akzeptiert auch einen JSON-Body (`storageKey`, `fileName`, `type`), der eine noch frische kundenbezogene Referenz aus `POST /v2/documents/direct-upload` verbraucht, sodass geparkte Uploads ohne erneutes Senden der Bytes migrieren. Jede v3-Dokumentressource enthält `contentSha256` (`sha256:<hex>`, oder `null` für Dokumente, die gespeichert wurden, bevor Hashes erfasst wurden), sodass Sie das erneute Hochladen einer byte-identischen Datei erkennen können.
+- **Rohdateispeicher**: `POST/GET/DELETE /v3/customers/{customerId}/documents` (plus `/{documentId}` und `GET .../{documentId}/download`), einmal mit Ihrem API-Schlüssel hochladen, dann Dokument-Ids in Submission-Antworten referenzieren. Dies ersetzt jedes Dokument-Intake von v1 und v2. Für Dateien, die zu groß sind, um über Ihr eigenes Backend zu laufen (bis 25 MB), erzeugen Sie mit `POST .../documents/upload-token` einen kurzlebigen Token und senden die Bytes vom Client an `POST /v3/documents/direct-upload`. `POST .../documents` akzeptiert einen JSON-Body (`storageKey`, `fileName`, `type`), der die noch frische Referenz verbraucht, die dieser Upload zurückgibt. Eine Referenz aus `POST /v2/documents/direct-upload` wird auf dieselbe Weise akzeptiert, sodass geparkte Uploads ohne erneutes Senden der Bytes migrieren. Jede v3-Dokumentressource enthält `contentSha256` (`sha256:<hex>`, oder `null` für Dokumente, die gespeichert wurden, bevor Hashes erfasst wurden), sodass Sie das erneute Hochladen einer byte-identischen Datei erkennen können.
 - **Neu**: `GET /v3/tasks` (händlerweiter Posteingang), `GET /v3/transfers/{transferId}/tasks`, `GET .../tasks/{taskId}/history`, `GET .../tasks/{taskId}/submissions` (plus `/{submissionId}`).
 
 Submission (beispielhaft):
@@ -372,7 +372,7 @@ Erstellen, unterschieden nach `origin` plus `type`. Ausgestellte Bankkonten nehm
 
 - `country` bei ausgestellten Bankkonten ist optional (methodenabhängig voreingestellt); bei externen **Bank**-Konten geben Sie es explizit an. Wallet-Konten führen überhaupt kein Land.
 - `settlement.accountId` ist bei ausgestellten Bankkonten erforderlich: Er benennt das ausgestellte Wallet-Konto, das die abgewickelten Gelder aus Einzahlungen auf das Bankkonto empfängt.
-- Ausgestellte Konten stellen `details` (IBAN oder Routing plus Kontonummer oder Adresse) bereit, versioniertes `routing` (Einzahlungskoordinaten können rotieren, rendern Sie immer den neuesten Lesestand), `fees`, `balances`.
+- Ausgestellte Konten stellen `details` (IBAN oder Routing plus Kontonummer oder Adresse) bereit, versioniertes `routing` (Einzahlungskoordinaten können rotieren, rendern Sie immer den neuesten Lesestand), `fees` und, bei ausgestellten Wallets, `balances` (beim Lesen eines einzelnen Kontos und in der Liste, wenn Sie `includeBalances=true` übergeben). `balancesUnread: true` bedeutet, dass das Guthaben nicht gelesen werden konnte, ein leeres `balances` bedeutet also keine leere Wallet: lesen Sie später erneut.
 - Netzwerke: `polygon`, `ethereum`, `base`, `arbitrum`, `optimism`, `bsc`, `avalanche`.
 - Das Capability-Gate gilt nur für **ausgestellte** Konten: Die Erstellung gegen eine nicht bereite Capability schlägt mit einem capability-codierten Fehler fehl, fordern Sie die Capability zuerst an (2.2). Externe Konten benötigen keine Capability (und keine Kundenzustimmung); sie erhalten nur eine Request-Schema- und Bankdaten-Validierung.
 - Ausgestellte Bankkonten werden `provisioning` mit `details: null` geboren. Pollen Sie das Konto oder beobachten Sie `account.status_changed`, bis `ready`.
@@ -392,7 +392,7 @@ v2 hatte kein Empfänger-Konzept. Wenn Sie auf v2 sind und an Dritte auszahlen, 
 
 - **Recipient** ist das Wer: `individual` (Vor- und Nachname) oder `business` (Firmenname), mit erforderlicher `relationship` (`employee`, `contractor`, `vendor`, `subsidiary`, `merchant`, `customer`, `landlord`, `family`, `other`). Recipients und Destinations sind ausschließlich für Dritte. Eine First-Party-Auszahlung verwendet keinen Recipient: Zielen Sie eines der eigenen `acc_`-Konten des Kunden als `destinationId` des Quotes an (2.6).
 - **Destination** ist das Wohin: pro Methode typisiert, `sepa` (IBAN, BIC optional), `ach` oder `wire` (Routing plus Konto), `swift` (vollständige Koordinaten plus optionale Zwischenbank), `spei` (clabe), `pse`, `transfers_3_0` (cbu) usw., sowie Wallet-Destinationen. Jede Destination hat ihren eigenen Status. Beobachten Sie `destination.status_changed`.
-- Fiat-Destinations erfordern die vollständige `address` des Recipients (Straße, Stadt, Postleitzahl, Land) **vor** der Erstellung. Fehlende Angaben schlagen mit `422 recipient_address_required` fehl. Wallet-Destinationen überspringen die Adresse, verlangen aber `ownership` auf oberster Ebene (`self_custodied` oder `custodial` mit Custodian-Namen).
+- Fiat-Destinations erfordern die vollständige `address` des Recipients (Straße, Stadt, Postleitzahl, Land) **vor** der Erstellung. Adressen in den VAE (`AE`) haben keine Postleitzahl, lassen Sie `postalCode` bei ihnen also weg. Fehlende Angaben schlagen mit `422 recipient_address_required` fehl. Wallet-Destinationen überspringen die Adresse, verlangen aber `ownership` auf oberster Ebene (`self_custodied` oder `custodial` mit Custodian-Namen).
 - Die Genauigkeit des Empfängernamens zählt: Empfangende Banken gleichen den **rechtlichen** Namen des Kontos ab. Senden Sie den exakten rechtlichen Vor- plus Nachnamen oder Firmennamen, keinen Anzeige-Spitznamen.
 - Feldschemata für Destinations pro Methode finden sich in der OpenAPI-Spezifikation.
 
@@ -477,12 +477,12 @@ Die v3-Sandbox simuliert die Prüfschleife von Anfang bis Ende: Erstellen Sie ei
 
 ### 2.9 Legacy-Endpunkte ohne v3-Ersatz
 
-Diese haben keinen v3-Ersatz. Die meisten bleiben unverändert auf v1 (behalten Sie Ihre bestehenden Aufrufe bei); zwei werden komplett stillgelegt (siehe Verwendung):
+Diese haben keinen v3-Ersatz. Alle bis auf den letzten werden bis zum 24. Dezember 2026 stillgelegt, wenn v1 endet (siehe Verwendung):
 
 | Endpunkt | Verwendung |
 | --- | --- |
-| `GET /v1/merchant-kyb/creation-gate`, `POST /v1/merchant-kyb/{customerId}/submit`, `POST /v1/merchant-kyb/parked-url`, `POST /v1/merchant-kyb/upload-token` | Ihr eigenes Merchant-KYB-Onboarding (nicht Kunden-KYB), unverändert auf v1 |
-| `POST /v1/merchant-wallets/get-or-create` | Merchant-Treasury-Wallet-Helper, unverändert auf v1 |
+| `GET /v1/merchant-kyb/creation-gate`, `POST /v1/merchant-kyb/{customerId}/submit`, `POST /v1/merchant-kyb/parked-url`, `POST /v1/merchant-kyb/upload-token` | Das Onboarding Ihres eigenen Unternehmens (nicht Kunden-KYB). Mit v1 stillgelegt, schließen Sie es im Dashboard ab |
+| `POST /v1/merchant-wallets/get-or-create` | Merchant-Treasury-Wallet-Helper. Stillgelegt |
 | `GET /v1/meta/accounts/relationships` | Stillgelegt, das Recipient-`relationship`-Enum ist fest und inline dokumentiert (2.5) |
 | `GET /v1/meta/kyb/documents` | Stillgelegt, v3-Tasks deklarieren die erforderlichen Dokumente pro Fall über `requirements[]` (2.3); es gibt keinen statischen Katalog |
 | `GET /statecharts` (plus `/{machineId}`, `/{machineId}/svg`, `/explorer`, `/validate`) | Versions-neutrale öffentliche Referenzseiten zu Zustandsautomaten, unverändert |

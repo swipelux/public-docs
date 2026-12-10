@@ -9,7 +9,7 @@ sidebarTitle: "迁移到 v3"
 - **第 1 部分：概念。** 请先阅读本部分。v3 是重塑，而不是改名：如果您把旧端点一对一地映射过来，就会与 API 处处对抗。在这里花十分钟，可以为您日后节省数天时间。
 - **第 2 部分：API。** 逐个端点的映射、请求示例、状态机以及迁移检查清单。
 
-内容以生产环境的 OpenAPI 规范为准（[platform.swipelux.com/openapi.json](https://platform.swipelux.com/openapi.json)）。v1 和 v2 仍在运行，暂未废弃；所有新的 capability、recipient、task 与报价功能仅在 v3 上发布。请订阅 `api.deprecation` webhook 事件以接收下线通知。
+内容以生产环境的 OpenAPI v3 规范为准（[platform.swipelux.com/openapi-v3.json](https://platform.swipelux.com/openapi-v3.json)）。API v1 和 v2 已废弃，并将于 2026 年 12 月 24 日下线；所有新的 capability、recipient、task 与报价功能仅在 v3 上发布。请订阅 `api.deprecation` webhook 事件以接收下线通知。
 
 <Info>
   **目录。** 第 1 部分：1.1 为什么会有 v3、1.2 对象模型、1.3 按 capability 就绪、1.4 task 循环、1.5 资金流动、1.6 状态机、1.7 约定、1.8 黄金路径。第 2 部分：2.1 customers、2.2 capabilities、2.3 tasks 与 submissions、2.4 accounts、2.5 recipients 与 destinations、2.6 quotes 与 transfers、2.7 webhooks、2.8 沙箱、2.9 遗留端点、2.10 迁移顺序、2.11 常见陷阱清单。
@@ -227,7 +227,7 @@ flowchart LR
 | `POST /v1/customers`、`POST /v1/customers/business`、`POST /v2/customers` | `POST /v3/customers`（单一端点，`type: individual \| business`） |
 | `GET/PUT/DELETE /v1/customers/{id}`、`/v1/customers/business/{id}`、`/v2/customers/{customerId}` | `GET/PATCH/DELETE /v3/customers/{customerId}` |
 | `GET /v1/customers`（列表） | `GET /v3/customers`（游标分页，内嵌 capability 汇总） |
-| `GET /v1/customers/balances`（批量）、`GET /v1/customers/{id}/balances` | 没有余额端点，余额在 account 上：从 `GET /v3/customers/{customerId}/accounts` 的 `balances` 中读取 |
+| `GET /v1/customers/balances`（批量）、`GET /v1/customers/{id}/balances` | 没有余额端点，余额在 issued 钱包 account 上：`GET /v3/customers/{customerId}/accounts?includeBalances=true` 在一次调用中返回某个客户所有钱包的 `balances`，而 `GET /v3/customers/{customerId}/accounts/{accountId}` 始终包含余额。没有商户范围内的批量读取 |
 | `POST/GET .../shareholders`（v1 企业客户） | `POST/GET /v3/customers/{customerId}/related-parties`（另有 `GET/PATCH/DELETE .../related-parties/{relatedPartyId}`） |
 | `POST /v1/customers/business/{id}/kyb`（提交）、`GET .../kyb`（状态） | 没有 KYB 提交接口，请请求一个 capability（见 2.2）并回应其 task（见 2.3）；结论会以 capability 与 task 的状态呈现 |
 | `POST /v1/customers/{id}/kyc`、`.../kyc/import`、SDK token 端点 | task 系统（见 2.3）；托管验证以 task 内的 `verificationSessions` 形式出现 |
@@ -314,13 +314,13 @@ flowchart LR
 | `GET/POST /v1/customers/business/{id}/documents`（以及 `PUT/DELETE .../{docId}`） | `GET /v3/.../tasks` 加 `POST .../tasks/{taskId}/submissions` |
 | `GET/POST .../shareholders/{shareholderId}/documents`（以及 `GET/PUT/DELETE .../{docId}`） | `GET /v3/.../tasks` 加 `POST .../tasks/{taskId}/submissions` |
 | `GET/POST/DELETE /v2/.../documents`（以及 `/{documentId}`） | `GET /v3/.../tasks` 加 `POST .../tasks/{taskId}/submissions` |
-| `POST /v2/.../documents/upload-token` 加 `POST /v2/documents/direct-upload` | 请使用您的 API key 直接上传（见下），或在五分钟内将一个新鲜的直接上传 `storageKey` 以 JSON 形式发送到 `POST /v3/.../documents` |
+| `POST /v2/.../documents/upload-token` 加 `POST /v2/documents/direct-upload` | v3 上流程相同：`POST /v3/customers/{customerId}/documents/upload-token`，然后使用该 token 调用 `POST /v3/documents/direct-upload`，再在五分钟内将返回的 `storageKey` 以 JSON 形式发送到 `POST /v3/.../documents`。或者使用您的 API key 直接上传（见下） |
 | `POST /v1/customers/documents/upload`、`POST /v1/document`（旧的上传入口） | 已移除，请使用您的 API key 直接上传（见下） |
 | `POST /v1/customers/{id}/kyc` 加 SDK token | task 的 `verificationSessions`（托管验证）；不再有直接的「启动 KYC」调用 |
 
 围绕这个循环还有：
 
-- **原始文件存储**：`POST/GET/DELETE /v3/customers/{customerId}/documents`（以及 `/{documentId}` 和 `GET .../{documentId}/download`），使用您的 API key 一次性上传，然后在 submission 答案中引用 document id。它取代了所有的 upload-token 和 direct-upload 上传入口。`POST .../documents` 还接受一个 JSON 请求体（`storageKey`、`fileName`、`type`），用于消费来自 `POST /v2/documents/direct-upload` 的仍然新鲜的客户范围引用，因此已暂存的上传无需重新发送字节即可完成迁移。每个 v3 文件资源都带有 `contentSha256`（`sha256:<hex>`，对于在记录摘要之前存储的文件为 `null`），因此您可以发现对字节完全相同的文件的重复上传。
+- **原始文件存储**：`POST/GET/DELETE /v3/customers/{customerId}/documents`（以及 `/{documentId}` 和 `GET .../{documentId}/download`），使用您的 API key 一次性上传，然后在 submission 答案中引用 document id。它取代了 v1 和 v2 的所有文件上传入口。对于过大而无法经由您自己的后端传输的文件（最大 25 MB），请使用 `POST .../documents/upload-token` 签发一个短期有效的 token，并从客户端将字节发送到 `POST /v3/documents/direct-upload`。`POST .../documents` 接受一个 JSON 请求体（`storageKey`、`fileName`、`type`），用于消费该次上传返回的仍然新鲜的引用。来自 `POST /v2/documents/direct-upload` 的引用也以同样的方式被接受，因此已暂存的上传无需重新发送字节即可完成迁移。每个 v3 文件资源都带有 `contentSha256`（`sha256:<hex>`，对于在记录摘要之前存储的文件为 `null`），因此您可以发现对字节完全相同的文件的重复上传。
 - **全新的读取**：`GET /v3/tasks`（商户级收件箱）、`GET /v3/transfers/{transferId}/tasks`、`GET .../tasks/{taskId}/history`、`GET .../tasks/{taskId}/submissions`（以及 `/{submissionId}`）。
 
 Submission 示例：
@@ -372,7 +372,7 @@ Submission 示例：
 
 - issued 银行 account 上的 `country` 是可选的（按 method 有默认值）；external **银行** account 需明确提供。钱包类 account 完全不携带国家/地区。
 - 在 issued 银行 account 上 `settlement.accountId` 是必需的：它指定接收该银行 account 存款结算资金的 issued 钱包 account。
-- issued account 暴露 `details`（IBAN 或 routing 加 account 或 address）、带版本的 `routing`（存款坐标可能会更新，请始终展示最新一次读取）、`fees`、`balances`。
+- issued account 暴露 `details`（IBAN 或 routing 加 account 或 address）、带版本的 `routing`（存款坐标可能会更新，请始终展示最新一次读取）、`fees`，以及 issued 钱包的 `balances`（在单个 account 的读取中，以及传入 `includeBalances=true` 时的列表中）。`balancesUnread: true` 表示余额未能读取，因此空的 `balances` 并不代表钱包为空：请稍后重新读取。
 - 网络：`polygon`、`ethereum`、`base`、`arbitrum`、`optimism`、`bsc`、`avalanche`。
 - capability 门槛仅适用于 **issued** account：在非 ready 状态的 capability 下创建将失败并返回一个 capability 类错误码，请先请求该 capability（见 2.2）。external account 不需要 capability（也不需要客户批准）；它只会经过请求 schema 与银行详情校验。
 - issued 银行 account 出生时状态为 `provisioning`，`details: null`。请轮询该 account 或监听 `account.status_changed` 直至 `ready`。
@@ -392,7 +392,7 @@ v2 没有 recipient 概念。如果您在 v2 上向第三方付款，这是新�
 
 - **Recipient** 即「谁」：`individual`（姓与名）或 `business`（公司名），并需要 `relationship`（`employee`、`contractor`、`vendor`、`subsidiary`、`merchant`、`customer`、`landlord`、`family`、`other`）。recipient 与 destination 只用于第三方。一笔第一方付款完全不使用 recipient：请将 quote 的 `destinationId` 指向该客户自己的某个 `acc_` account（见 2.6）。
 - **Destination** 即「在哪里」：按 method 分类型，`sepa`（iban，bic 可选）、`ach` 或 `wire`（routing 加 account）、`swift`（完整坐标加可选中间行）、`spei`（clabe）、`pse`、`transfers_3_0`（cbu）等，以及钱包 destination。每个 destination 都有自己的状态。请监听 `destination.status_changed`。
-- 法币 destination 在创建**之前**需要 recipient 完整的 `address`（街道、城市、邮编、国家/地区）。缺失部分会以 `422 recipient_address_required` 失败。钱包 destination 不需要地址，但需要顶层 `ownership`（`self_custodied`，或 `custodial` 并附上托管机构名称）。
+- 法币 destination 在创建**之前**需要 recipient 完整的 `address`（街道、城市、邮编、国家/地区）。阿联酋（`AE`）的地址没有邮编，因此请省略这些地址的 `postalCode`。缺失部分会以 `422 recipient_address_required` 失败。钱包 destination 不需要地址，但需要顶层 `ownership`（`self_custodied`，或 `custodial` 并附上托管机构名称）。
 - 收款人姓名的准确性至关重要：接收银行按 account 的**法定**姓名进行匹配。请发送准确的法定姓与名或公司名，而非展示昵称。
 - 各 method 的 destination 字段 schema 详见 OpenAPI 规范。
 
@@ -477,12 +477,12 @@ v3 沙箱端到端地模拟审核循环：创建一个 task，向其提交，`re
 
 ### 2.9 没有 v3 替代品的遗留端点
 
-以下端点没有 v3 替代品。大多数保留在 v1 上不变（继续沿用您现有的调用）；有两个已经完全下线（见「处置」）：
+以下端点没有 v3 替代品。除最后一个外，其余均最迟于 2026 年 12 月 24 日 v1 终止时下线（见「处置」）：
 
 | 端点 | 处置 |
 | --- | --- |
-| `GET /v1/merchant-kyb/creation-gate`、`POST /v1/merchant-kyb/{customerId}/submit`、`POST /v1/merchant-kyb/parked-url`、`POST /v1/merchant-kyb/upload-token` | 您自己的商户 KYB 入驻（不是客户 KYB），在 v1 上保持不变 |
-| `POST /v1/merchant-wallets/get-or-create` | 商户国库钱包辅助工具，在 v1 上保持不变 |
+| `GET /v1/merchant-kyb/creation-gate`、`POST /v1/merchant-kyb/{customerId}/submit`、`POST /v1/merchant-kyb/parked-url`、`POST /v1/merchant-kyb/upload-token` | 您自己公司的入驻（不是客户 KYB）。随 v1 一同下线，请在控制台中完成入驻 |
+| `POST /v1/merchant-wallets/get-or-create` | 商户国库钱包辅助工具。已下线 |
 | `GET /v1/meta/accounts/relationships` | 已下线，recipient 的 `relationship` 枚举是固定的，并已在文档中列出（见 2.5） |
 | `GET /v1/meta/kyb/documents` | 已下线，v3 task 通过 `requirements[]` 按情况声明所需文档（见 2.3）；不再有静态目录 |
 | `GET /statecharts`（以及 `/{machineId}`、`/{machineId}/svg`、`/explorer`、`/validate`） | 与版本无关的公开状态机参考页，保持不变 |

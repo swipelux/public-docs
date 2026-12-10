@@ -9,7 +9,7 @@ Migra la teva integració de l'API v1 i v2 a v3 en dues passades:
 - **Part 1, el concepte.** Llegeix-la primer. v3 és un redisseny, no un canvi de nom: si mapes endpoints antics un a un, lluitaràs contra l'API. Deu minuts aquí t'estalviaran dies més tard.
 - **Part 2, l'API.** Mapatge endpoint per endpoint, exemples de peticions, màquines d'estat i una llista de verificació de migració.
 
-Basat en l'especificació OpenAPI de producció ([platform.swipelux.com/openapi.json](https://platform.swipelux.com/openapi.json)). v1 i v2 continuen actives i encara no estan obsoletes; totes les noves funcions capability, recipient, task i quoting es publiquen només en v3. Subscriu-te a l'esdeveniment de webhook `api.deprecation` per rebre avisos de retirada.
+Basat en l'especificació OpenAPI v3 de producció ([platform.swipelux.com/openapi-v3.json](https://platform.swipelux.com/openapi-v3.json)). Les API v1 i v2 estan obsoletes i es retiraran el 24 de desembre de 2026; totes les noves funcions capability, recipient, task i quoting es publiquen només en v3. Subscriu-te a l'esdeveniment de webhook `api.deprecation` per rebre avisos de retirada.
 
 <Info>
   **Continguts.** Part 1: 1.1 per què existeix v3, 1.2 model d'objectes, 1.3 preparació per capability, 1.4 bucle de tasques, 1.5 moviment de diners, 1.6 màquines d'estat, 1.7 convencions, 1.8 ruta daurada. Part 2: 2.1 customers, 2.2 capabilities, 2.3 tasks i submissions, 2.4 accounts, 2.5 recipients i destinations, 2.6 quotes i transfers, 2.7 webhooks, 2.8 sandbox, 2.9 endpoints heretats, 2.10 ordre de migració, 2.11 llista d'entrebancs.
@@ -227,7 +227,7 @@ flowchart LR
 | `POST /v1/customers`, `POST /v1/customers/business`, `POST /v2/customers` | `POST /v3/customers` (un sol endpoint, `type: individual \| business`) |
 | `GET/PUT/DELETE /v1/customers/{id}`, `/v1/customers/business/{id}`, `/v2/customers/{customerId}` | `GET/PATCH/DELETE /v3/customers/{customerId}` |
 | `GET /v1/customers` (llista) | `GET /v3/customers` (paginació per cursor, inclou resums de capabilities) |
-| `GET /v1/customers/balances` (lot), `GET /v1/customers/{id}/balances` | Sense endpoint de balances, els balances viuen a les accounts: llegeix `balances` a `GET /v3/customers/{customerId}/accounts` |
+| `GET /v1/customers/balances` (lot), `GET /v1/customers/{id}/balances` | Sense endpoint de balances, els balances viuen a les accounts de wallet emeses: `GET /v3/customers/{customerId}/accounts?includeBalances=true` retorna els `balances` de tots els wallets d'un customer en una sola crida, i `GET /v3/customers/{customerId}/accounts/{accountId}` sempre els inclou. No hi ha cap lectura per lots global del comerç |
 | `POST/GET .../shareholders` (v1 business) | `POST/GET /v3/customers/{customerId}/related-parties` (més `GET/PATCH/DELETE .../related-parties/{relatedPartyId}`) |
 | `POST /v1/customers/business/{id}/kyb` (enviar), `GET .../kyb` (estat) | Sense trucada d'enviament de KYB, sol·licita una capability (2.2) i respon les seves tasks (2.3); el veredicte apareix com a estat de capability i de task |
 | `POST /v1/customers/{id}/kyc`, `.../kyc/import`, endpoints de tokens SDK | Sistema de tasks (2.3); la verificació allotjada apareix com a `verificationSessions` dins de les tasks |
@@ -314,13 +314,13 @@ Cada superfície de documents heretada es mapa al mateix reemplaçament: llegeix
 | `GET/POST /v1/customers/business/{id}/documents` (més `PUT/DELETE .../{docId}`) | `GET /v3/.../tasks` més `POST .../tasks/{taskId}/submissions` |
 | `GET/POST .../shareholders/{shareholderId}/documents` (més `GET/PUT/DELETE .../{docId}`) | `GET /v3/.../tasks` més `POST .../tasks/{taskId}/submissions` |
 | `GET/POST/DELETE /v2/.../documents` (més `/{documentId}`) | `GET /v3/.../tasks` més `POST .../tasks/{taskId}/submissions` |
-| `POST /v2/.../documents/upload-token` més `POST /v2/documents/direct-upload` | Puja directament amb la teva clau API (a sota), o envia un `storageKey` recent de càrrega directa com a JSON a `POST /v3/.../documents` en un termini de cinc minuts |
+| `POST /v2/.../documents/upload-token` més `POST /v2/documents/direct-upload` | El mateix flux a v3: `POST /v3/customers/{customerId}/documents/upload-token`, després `POST /v3/documents/direct-upload` amb aquest token, i després envia el `storageKey` retornat com a JSON a `POST /v3/.../documents` en un termini de cinc minuts. O puja directament amb la teva clau API (a sota) |
 | `POST /v1/customers/documents/upload`, `POST /v1/document` (intakes heretats) | Eliminat, puja directament amb la teva clau API (a sota) |
 | `POST /v1/customers/{id}/kyc` més tokens SDK | Task `verificationSessions` (verificació allotjada); sense trucada directa "start KYC" |
 
 Al voltant d'aquest bucle:
 
-- **Emmagatzematge d'arxius en brut**: `POST/GET/DELETE /v3/customers/{customerId}/documents` (més `/{documentId}` i `GET .../{documentId}/download`), puja una vegada amb la teva clau API i després referencia els ids de document a les respostes de submission. Això reemplaça tots els intakes d'upload-token i direct-upload. `POST .../documents` també accepta un cos JSON (`storageKey`, `fileName`, `type`) que consumeix una referència amb àmbit de client encara recent de `POST /v2/documents/direct-upload`, de manera que les càrregues aparcades es migren sense reenviar bytes. Cada recurs de document v3 inclou `contentSha256` (`sha256:<hex>`, o `null` per als documents desats abans que es registressin els resums), de manera que pots detectar una nova pujada d'un fitxer idèntic byte a byte.
+- **Emmagatzematge d'arxius en brut**: `POST/GET/DELETE /v3/customers/{customerId}/documents` (més `/{documentId}` i `GET .../{documentId}/download`), puja una vegada amb la teva clau API i després referencia els ids de document a les respostes de submission. Això reemplaça tots els intakes de documents de v1 i v2. Per a fitxers massa grans per passar pel teu propi backend (fins a 25 MB), genera un token de curta durada amb `POST .../documents/upload-token` i envia els bytes des del client a `POST /v3/documents/direct-upload`. `POST .../documents` accepta un cos JSON (`storageKey`, `fileName`, `type`) que consumeix la referència encara recent que retorna aquesta càrrega. Una referència de `POST /v2/documents/direct-upload` s'accepta de la mateixa forma, de manera que les càrregues aparcades es migren sense reenviar bytes. Cada recurs de document v3 inclou `contentSha256` (`sha256:<hex>`, o `null` per als documents desats abans que es registressin els resums), de manera que pots detectar una nova pujada d'un fitxer idèntic byte a byte.
 - **Lectures totalment noves**: `GET /v3/tasks` (safata d'entrada del comerç), `GET /v3/transfers/{transferId}/tasks`, `GET .../tasks/{taskId}/history`, `GET .../tasks/{taskId}/submissions` (més `/{submissionId}`).
 
 Submission (il·lustratiu):
@@ -372,7 +372,7 @@ Creació, discriminada per `origin` més `type`. Els comptes bancaris emesos pre
 
 - `country` als comptes bancaris emesos és opcional (per defecte segons el mètode); als comptes bancaris **externs** proporciona'l explícitament. Els comptes de wallet no porten país en absolut.
 - `settlement.accountId` és obligatori als comptes bancaris emesos: identifica el compte de wallet emès que rep els fons liquidats dels dipòsits fets al compte bancari.
-- Els comptes emesos exposen `details` (IBAN o routing més account o address), `routing` versionat (les coordenades de dipòsit poden rotar, mostra sempre l'última lectura), `fees`, `balances`.
+- Els comptes emesos exposen `details` (IBAN o routing més account o address), `routing` versionat (les coordenades de dipòsit poden rotar, mostra sempre l'última lectura), `fees` i, per als wallets emesos, `balances` (a la lectura d'un sol compte, i a la llista quan passes `includeBalances=true`). `balancesUnread: true` significa que no s'ha pogut llegir el balance, de manera que un `balances` buit no significa un wallet buit: torna a llegir més tard.
 - Xarxes: `polygon`, `ethereum`, `base`, `arbitrum`, `optimism`, `bsc`, `avalanche`.
 - La barrera de capability s'aplica només als comptes **emesos**: crear-ne un contra una capability no llesta falla amb un error codificat per capability, sol·licita primer la capability (2.2). Els comptes externs no necessiten capability (ni aprovació del customer); només obtenen validació de l'esquema de la petició i de les dades bancàries.
 - Els comptes bancaris emesos neixen `provisioning` amb `details: null`. Consulta el compte o escolta `account.status_changed` fins a `ready`.
@@ -392,7 +392,7 @@ v2 no tenia el concepte de recipient. Si ets a v2 i pagues a tercers, aquesta é
 
 - **Recipient** equival a qui: `individual` (nom i cognom) o `business` (nom d'empresa), amb `relationship` obligatori (`employee`, `contractor`, `vendor`, `subsidiary`, `merchant`, `customer`, `landlord`, `family`, `other`). Recipients i destinations són només per a tercers. Un payout a un mateix no fa servir cap recipient: apunta a un dels propis comptes `acc_` del customer com a `destinationId` de la quote (2.6).
 - **Destination** equival a on: tipada per mètode, `sepa` (iban, bic opcional), `ach` o `wire` (routing més account), `swift` (coordenades completes més intermediari opcional), `spei` (clabe), `pse`, `transfers_3_0` (cbu), etc., més destinacions de wallet. Cada destination té el seu propi estat. Escolta `destination.status_changed`.
-- Les destinations fiat requereixen l'`address` complet del recipient (carrer, ciutat, codi postal, país) **abans** de la creació. Les peces que falten fallen amb `422 recipient_address_required`. Les destinations de wallet ometen l'adreça però requereixen `ownership` de nivell superior (`self_custodied`, o `custodial` amb el nom d'un custodi).
+- Les destinations fiat requereixen l'`address` complet del recipient (carrer, ciutat, codi postal, país) **abans** de la creació. Les adreces dels EAU (`AE`) no tenen codi postal, així que omet `postalCode` per a aquestes. Les peces que falten fallen amb `422 recipient_address_required`. Les destinations de wallet ometen l'adreça però requereixen `ownership` de nivell superior (`self_custodied`, o `custodial` amb el nom d'un custodi).
 - La precisió del nom del beneficiari importa: els bancs receptors comproven el nom **legal** del compte. Envia el nom legal exacte i el cognom o el nom d'empresa, no un àlies de visualització.
 - Els esquemes de camps de destination per mètode són a l'especificació OpenAPI.
 
@@ -477,12 +477,12 @@ El sandbox de v3 simula el bucle de revisió d'extrem a extrem: crea una task, e
 
 ### 2.9 Endpoints heretats sense reemplaçament a v3
 
-Aquests no tenen reemplaçament a v3. La majoria continuen a v1 sense canvis (mantingues les teves crides existents); dos es retiren directament (vegeu Disposició):
+Aquests no tenen reemplaçament a v3. Tots excepte l'últim es retiren com a molt tard el 24 de desembre de 2026, quan acaba v1 (vegeu Disposició):
 
 | Endpoint | Disposició |
 | --- | --- |
-| `GET /v1/merchant-kyb/creation-gate`, `POST /v1/merchant-kyb/{customerId}/submit`, `POST /v1/merchant-kyb/parked-url`, `POST /v1/merchant-kyb/upload-token` | El teu propi onboarding de KYB del comerç (no el KYB del customer), sense canvis a v1 |
-| `POST /v1/merchant-wallets/get-or-create` | Ajudant de wallet de tresoreria del comerç, sense canvis a v1 |
+| `GET /v1/merchant-kyb/creation-gate`, `POST /v1/merchant-kyb/{customerId}/submit`, `POST /v1/merchant-kyb/parked-url`, `POST /v1/merchant-kyb/upload-token` | L'onboarding de la teva pròpia empresa (no el KYB del customer). Retirat amb v1, completa'l al tauler |
+| `POST /v1/merchant-wallets/get-or-create` | Ajudant de wallet de tresoreria del comerç. Retirat |
 | `GET /v1/meta/accounts/relationships` | Retirat, l'enum `relationship` de recipient és fix i està documentat en línia (2.5) |
 | `GET /v1/meta/kyb/documents` | Retirat, les tasks de v3 declaren els documents requerits per cas via `requirements[]` (2.3); no hi ha catàleg estàtic |
 | `GET /statecharts` (més `/{machineId}`, `/{machineId}/svg`, `/explorer`, `/validate`) | Pàgines públiques de referència de màquines d'estat, neutres respecte a la versió, sense canvis |

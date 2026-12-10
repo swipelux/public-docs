@@ -9,7 +9,7 @@ Migrujte svou integraci z API v1 a v2 na v3 ve dvou fázích:
 - **Část 1, koncept.** Přečtěte si nejprve. v3 je přepracování, nikoli přejmenování: pokud budete staré endpointy mapovat jeden ku jednomu, budete s API bojovat. Deset minut zde vám ušetří dny později.
 - **Část 2, API.** Mapování endpoint po endpointu, ukázky požadavků, stavové automaty a kontrolní seznam migrace.
 
-Založeno na produkční OpenAPI specifikaci ([platform.swipelux.com/openapi.json](https://platform.swipelux.com/openapi.json)). v1 a v2 zůstávají v provozu a zatím nejsou zastaralé; všechny nové funkce capability, recipient, task a quoting jsou dodávány pouze ve v3. Přihlaste se k odběru webhook události `api.deprecation` pro oznámení o ukončení podpory.
+Založeno na produkční OpenAPI v3 specifikaci ([platform.swipelux.com/openapi-v3.json](https://platform.swipelux.com/openapi-v3.json)). API v1 a v2 jsou zastaralá a 24. prosince 2026 budou vyřazena z provozu; všechny nové funkce capability, recipient, task a quoting jsou dodávány pouze ve v3. Přihlaste se k odběru webhook události `api.deprecation` pro oznámení o ukončení podpory.
 
 <Info>
   **Obsah.** Část 1: 1.1 proč existuje v3, 1.2 objektový model, 1.3 připravenost per capability, 1.4 task smyčka, 1.5 pohyb peněz, 1.6 stavové automaty, 1.7 konvence, 1.8 zlatá cesta. Část 2: 2.1 customers, 2.2 capabilities, 2.3 tasks a submissions, 2.4 accounts, 2.5 recipients a destinations, 2.6 quotes a transfers, 2.7 webhooks, 2.8 sandbox, 2.9 legacy endpointy, 2.10 pořadí migrace, 2.11 checklist záludností.
@@ -227,7 +227,7 @@ flowchart LR
 | `POST /v1/customers`, `POST /v1/customers/business`, `POST /v2/customers` | `POST /v3/customers` (jeden endpoint, `type: individual \| business`) |
 | `GET/PUT/DELETE /v1/customers/{id}`, `/v1/customers/business/{id}`, `/v2/customers/{customerId}` | `GET/PATCH/DELETE /v3/customers/{customerId}` |
 | `GET /v1/customers` (seznam) | `GET /v3/customers` (cursor-paged, vkládá souhrny capabilities) |
-| `GET /v1/customers/balances` (batch), `GET /v1/customers/{id}/balances` | Žádný endpoint pro balance, zůstatky žijí na accounts: čtěte `balances` na `GET /v3/customers/{customerId}/accounts` |
+| `GET /v1/customers/balances` (batch), `GET /v1/customers/{id}/balances` | Žádný endpoint pro balance, zůstatky žijí na issued wallet accounts: `GET /v3/customers/{customerId}/accounts?includeBalances=true` vrací `balances` všech walletů customera v jednom volání a `GET /v3/customers/{customerId}/accounts/{accountId}` je obsahuje vždy. Merchant-wide batch čtení neexistuje |
 | `POST/GET .../shareholders` (v1 business) | `POST/GET /v3/customers/{customerId}/related-parties` (plus `GET/PATCH/DELETE .../related-parties/{relatedPartyId}`) |
 | `POST /v1/customers/business/{id}/kyb` (submit), `GET .../kyb` (status) | Žádné volání KYB submit, požádejte o capability (2.2) a odpovídejte na její tasks (2.3); verdikt se projeví jako stav capability a tasku |
 | `POST /v1/customers/{id}/kyc`, `.../kyc/import`, endpointy pro SDK tokeny | Systém tasků (2.3); hostovaná verifikace se objevuje jako `verificationSessions` uvnitř tasků |
@@ -314,13 +314,13 @@ Každé legacy document rozhraní se mapuje na tutéž náhradu: čtěte `GET /v
 | `GET/POST /v1/customers/business/{id}/documents` (plus `PUT/DELETE .../{docId}`) | `GET /v3/.../tasks` plus `POST .../tasks/{taskId}/submissions` |
 | `GET/POST .../shareholders/{shareholderId}/documents` (plus `GET/PUT/DELETE .../{docId}`) | `GET /v3/.../tasks` plus `POST .../tasks/{taskId}/submissions` |
 | `GET/POST/DELETE /v2/.../documents` (plus `/{documentId}`) | `GET /v3/.../tasks` plus `POST .../tasks/{taskId}/submissions` |
-| `POST /v2/.../documents/upload-token` plus `POST /v2/documents/direct-upload` | Nahrávejte přímo se svým API klíčem (níže), nebo do pěti minut pošlete čerstvý direct-upload `storageKey` jako JSON na `POST /v3/.../documents` |
+| `POST /v2/.../documents/upload-token` plus `POST /v2/documents/direct-upload` | Stejný postup ve v3: `POST /v3/customers/{customerId}/documents/upload-token`, poté `POST /v3/documents/direct-upload` s tímto tokenem, poté do pěti minut pošlete vrácený `storageKey` jako JSON na `POST /v3/.../documents`. Nebo nahrávejte přímo se svým API klíčem (níže) |
 | `POST /v1/customers/documents/upload`, `POST /v1/document` (legacy intakes) | Zrušeno, nahrávejte přímo se svým API klíčem (níže) |
 | `POST /v1/customers/{id}/kyc` plus SDK tokeny | Task `verificationSessions` (hostovaná verifikace); žádné přímé volání „spustit KYC" |
 
 Kolem té smyčky:
 
-- **Úložiště surových souborů**: `POST/GET/DELETE /v3/customers/{customerId}/documents` (plus `/{documentId}` a `GET .../{documentId}/download`), nahrajte jednou se svým API klíčem, poté odkazujte na document ids v odpovědích submission. Toto nahrazuje každý upload-token a direct-upload intake. `POST .../documents` přijímá také JSON tělo (`storageKey`, `fileName`, `type`), které spotřebuje stále čerstvou referenci v rozsahu zákazníka z `POST /v2/documents/direct-upload`, takže zaparkovaná nahrání se migrují bez opětovného posílání bajtů. Každý zdroj dokumentu v3 obsahuje `contentSha256` (`sha256:<hex>`, nebo `null` u dokumentů uložených předtím, než se otisky začaly zaznamenávat), takže můžete odhalit opětovné nahrání bajtově identického souboru.
+- **Úložiště surových souborů**: `POST/GET/DELETE /v3/customers/{customerId}/documents` (plus `/{documentId}` a `GET .../{documentId}/download`), nahrajte jednou se svým API klíčem, poté odkazujte na document ids v odpovědích submission. Toto nahrazuje každý v1 a v2 document intake. Pro soubory příliš velké na to, aby prošly vaším vlastním backendem (do 25 MB), vygenerujte krátkodobý token pomocí `POST .../documents/upload-token` a bajty pošlete z klienta na `POST /v3/documents/direct-upload`. `POST .../documents` přijímá JSON tělo (`storageKey`, `fileName`, `type`), které spotřebuje stále čerstvou referenci, kterou toto nahrání vrátí. Reference z `POST /v2/documents/direct-upload` je přijímána stejným způsobem, takže zaparkovaná nahrání se migrují bez opětovného posílání bajtů. Každý zdroj dokumentu v3 obsahuje `contentSha256` (`sha256:<hex>`, nebo `null` u dokumentů uložených předtím, než se otisky začaly zaznamenávat), takže můžete odhalit opětovné nahrání bajtově identického souboru.
 - **Zcela nová čtení**: `GET /v3/tasks` (merchant-wide schránka), `GET /v3/transfers/{transferId}/tasks`, `GET .../tasks/{taskId}/history`, `GET .../tasks/{taskId}/submissions` (plus `/{submissionId}`).
 
 Submission (ilustrativní):
@@ -372,7 +372,7 @@ Vytvoření, rozlišené podle `origin` plus `type`. Issued bankovní účty ber
 
 - `country` u issued bankovních účtů je volitelné (výchozí per metoda); u external **bankovních** účtů jej uveďte explicitně. Wallet účty nemají zemi vůbec.
 - `settlement.accountId` je povinné u issued bankovních účtů: pojmenovává issued wallet účet, který přijímá vypořádané prostředky z vkladů na bankovní účet.
-- Issued účty vystavují `details` (IBAN nebo routing plus account nebo address), verzované `routing` (souřadnice pro vklad se mohou rotovat, vždy vykreslete nejnovější čtení), `fees`, `balances`.
+- Issued účty vystavují `details` (IBAN nebo routing plus account nebo address), verzované `routing` (souřadnice pro vklad se mohou rotovat, vždy vykreslete nejnovější čtení), `fees` a u issued walletů `balances` (při čtení jednoho účtu a v seznamu, když předáte `includeBalances=true`). `balancesUnread: true` znamená, že se zůstatek nepodařilo přečíst, takže prázdné `balances` neznamená prázdný wallet: čtěte znovu později.
 - Sítě: `polygon`, `ethereum`, `base`, `arbitrum`, `optimism`, `bsc`, `avalanche`.
 - Brána capability platí jen pro **issued** účty: vytvořit jeden proti neready capability selže s chybou kódovanou capability, nejprve požádejte o capability (2.2). External účty capability nepotřebují (a ani schválení customera); dostanou jen validaci request-schema a bankovních detailů.
 - Issued bankovní účty se rodí `provisioning` s `details: null`. Polluj účet nebo sleduj `account.status_changed`, dokud nebude `ready`.
@@ -392,7 +392,7 @@ v2 neměla koncept recipient. Pokud jste na v2 a vyplácíte třetím stranám, 
 
 - **Recipient** se rovná kdo: `individual` (křestní a příjmení) nebo `business` (název společnosti), s povinným `relationship` (`employee`, `contractor`, `vendor`, `subsidiary`, `merchant`, `customer`, `landlord`, `family`, `other`). Recipients a destinations jsou jen pro třetí strany. First-party payout recipienta vůbec nepoužívá: cíluj jeden z customerových vlastních `acc_` účtů jako `destinationId` u quote (2.6).
 - **Destination** se rovná kam: typované per metoda, `sepa` (iban, bic volitelně), `ach` nebo `wire` (routing plus account), `swift` (plné souřadnice plus volitelně intermediary), `spei` (clabe), `pse`, `transfers_3_0` (cbu) atd., plus wallet destinations. Každá destination má vlastní stav. Sledujte `destination.status_changed`.
-- Fiat destinations vyžadují úplnou `address` recipienta (street, city, postal code, country) **před** vytvořením. Chybějící části selžou s `422 recipient_address_required`. Wallet destinations vynechávají adresu, ale vyžadují top-level `ownership` (`self_custodied` nebo `custodial` se jménem custodiana).
+- Fiat destinations vyžadují úplnou `address` recipienta (street, city, postal code, country) **před** vytvořením. Adresy v SAE (`AE`) nemají postal code, takže u nich `postalCode` vynechte. Chybějící části selžou s `422 recipient_address_required`. Wallet destinations vynechávají adresu, ale vyžadují top-level `ownership` (`self_custodied` nebo `custodial` se jménem custodiana).
 - Přesnost jména beneficienta má význam: přijímající banky porovnávají **právní** jméno účtu. Posílejte přesné právní jméno a příjmení nebo název společnosti, nikoli zobrazovací přezdívku.
 - Schémata polí destination per metoda jsou v OpenAPI specifikaci.
 
@@ -477,12 +477,12 @@ v3 sandbox simuluje celou smyčku kontroly od začátku do konce: vytvořte task
 
 ### 2.9 Legacy endpointy bez náhrady ve v3
 
-Tyto nemají v3 náhradu. Většina zůstává na v1 beze změny (ponechte svá stávající volání); dvě jsou zcela vyřazeny (viz Dispozice):
+Tyto nemají v3 náhradu. Všechny kromě posledního budou vyřazeny nejpozději 24. prosince 2026, kdy končí v1 (viz Dispozice):
 
 | Endpoint | Dispozice |
 | --- | --- |
-| `GET /v1/merchant-kyb/creation-gate`, `POST /v1/merchant-kyb/{customerId}/submit`, `POST /v1/merchant-kyb/parked-url`, `POST /v1/merchant-kyb/upload-token` | Váš vlastní merchant KYB onboarding (ne customer KYB), beze změny na v1 |
-| `POST /v1/merchant-wallets/get-or-create` | Pomocník merchant treasury wallet, beze změny na v1 |
+| `GET /v1/merchant-kyb/creation-gate`, `POST /v1/merchant-kyb/{customerId}/submit`, `POST /v1/merchant-kyb/parked-url`, `POST /v1/merchant-kyb/upload-token` | Onboarding vaší vlastní společnosti (ne customer KYB). Vyřazeno spolu s v1, dokončete jej v dashboardu |
+| `POST /v1/merchant-wallets/get-or-create` | Pomocník merchant treasury wallet. Vyřazeno |
 | `GET /v1/meta/accounts/relationships` | Vyřazeno, enum `relationship` recipienta je pevný a inline zdokumentovaný (2.5) |
 | `GET /v1/meta/kyb/documents` | Vyřazeno, v3 tasks deklarují požadované dokumenty per případ přes `requirements[]` (2.3); neexistuje statický katalog |
 | `GET /statecharts` (plus `/{machineId}`, `/{machineId}/svg`, `/explorer`, `/validate`) | Verzově neutrální veřejné referenční stránky stavových automatů, beze změny |
