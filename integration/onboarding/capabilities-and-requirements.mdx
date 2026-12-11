@@ -55,7 +55,7 @@ Each institution entry includes a `logoUrl` and an `isDefault` flag. Use `logoUr
 }
 ```
 
-For every named capability, each institution entry also lists `currencies`. Each item gives a currency `code` that an issued account can receive and the `institution` to send when you [open that account](/integration/issue-bank-account#choose-the-bank). `ach_named`, `wire_named`, and `rtp_named` list USD. `sepa_named` lists EUR, `faster_payments_named` lists GBP, and `ipp_named` lists AED. `swift_named` lists every currency the bank issues SWIFT accounts in. A currency can name a different institution than the entry itself. For example, non-USD SWIFT currencies at `lead_bank` name `bmo`. Pooled capabilities omit `currencies`.
+For every named capability, each institution entry also lists `currencies`. Each item gives a currency `code` that an issued account can receive and the `institution` to send when you [open that account](/integration/issue-bank-account#choose-the-bank). `ach_named`, `wire_named`, and `rtp_named` list USD. `sepa_named` lists EUR, `faster_payments_named` lists GBP, `ipp_named` and `fts_named` list AED, and `pix_named` lists BRL. `swift_named` lists every currency the bank issues SWIFT accounts in. A currency can name a different institution than the entry itself. For example, non-USD SWIFT currencies at `lead_bank` name `bmo`. Pooled capabilities omit `currencies`.
 
 For `swift_named`, the bank decides which of these currencies each customer can open. An account in a currency the bank doesn't offer this customer ends `rejected` with `statusReason.code: currency_unavailable`.
 
@@ -102,6 +102,52 @@ Current reason codes:
 | `customer_type_unsupported` | The bank does not accept the customer's type. |
 
 Handle unknown codes without code changes, because Swipelux can add new codes. A bank never appears in both `institutions` and `unavailableInstitutions`. `unavailableInstitutions` is always present and is `[]` on pooled and non-bank entries. A bank that is in neither list is left out for a reason unrelated to this customer. Naming an unavailable bank in a capability request still returns [`422 capability_institutions_unsupported`](/integration/errors#capability-institutions-unsupported).
+
+### Check where an account can open
+
+Every entry also includes `banks`. On named entries, it lists each bank in `institutions` or `unavailableInstitutions`, plus any bank where the customer has an application for this variant. On pooled entries opened at a bank the customer picks, such as `npp_pooled`, `spei_pooled`, and `nip_pooled`, it lists only the banks that open accounts for that variant. Their `institutions` can also include banks that serve quotes only, so take the account's `institution` from `banks`. It is `[]` on other entries. Each bank has the same `id`, `name`, `bic`, and `logoUrl` as an institution entry, and adds the customer's standing there:
+
+```json Bank entry
+{
+  "banks": [
+    {
+      "id": "jpmorgan",
+      "name": "JPMorgan Chase",
+      "bic": "CHASUS33",
+      "logoUrl": null,
+      "status": "approved",
+      "applicationId": "apl_000000000000000005",
+      "accountOpening": "now",
+      "currencies": [
+        { "code": "USD", "institution": "jpmorgan" }
+      ]
+    }
+  ]
+}
+```
+
+`status` is one of:
+
+- `approved`: a ready application at the bank covers this variant.
+- `pending`: an application at the bank requested it and the bank has not approved it yet.
+- `refused`: the bank rejected the customer.
+- `not_requested`: no application at the bank requests it. A capability request can select this bank.
+- `not_offered`: the bank does not accept this customer for this variant.
+
+`applicationId` names the application that decides `status`, or is `null`. `accountOpening` tells you what an [issued account request](/integration/issue-bank-account#choose-the-bank) that names this bank does now:
+
+- `now`: the request is accepted and the account is issued.
+- `after_approval`: the request is accepted with `allowPending: true` and waits for the bank's approval.
+- `application`: request the capability with this bank in `institutions` first.
+- `none`: no account request is accepted at this bank now.
+
+For `now` and `after_approval`, `currencies` lists only the currencies a request is accepted in, so a currency the customer already holds an account in at this bank is left out. Otherwise it lists every currency the bank opens this variant in. Each item names the `institution` to send, as in `institutions[].currencies`.
+
+On entries whose `directions` include `payin`, a bank can also return `settlement`, a list of `{ "currency": "USDC", "networks": [...] }` items. When it is present, an issued account request at that bank must use a `settlement.currency` and a settlement wallet network from this list, or it returns `400 invalid_settlement_target` or `422 account_method_not_supported`. An empty list means the bank accepts no settlement target right now, and the field is omitted when the general account rules apply. Network values can change, so read them from the response instead of hard-coding them.
+
+GBP `faster_payments_named` accounts are held at Banking Circle S.A., and GBP payouts (`faster_payments_pooled`) go through the same bank. It and the AUD `npp_pooled` bank don't open accounts for businesses registered in, or individuals resident in, Algeria (`DZ`), Bangladesh (`BD`), Egypt (`EG`), India (`IN`), Indonesia (`ID`), Kenya (`KE`), Morocco (`MA`), Nigeria (`NG`), or Pakistan (`PK`).
+
+Decide whether to offer account opening at a bank from `accountOpening` only. `institutions` answers a different question: where a new capability request may go. It can list a single default bank while another bank has already approved the customer.
 
 ### Pooled vs named account types
 
@@ -370,6 +416,8 @@ Store the returned `data.id` as `DOCUMENT_ID` before submitting the answer that 
 
 Every v3 document resource includes `contentSha256`, the SHA-256 digest of the stored file as `sha256:` followed by the lowercase hex digest. Two documents with the same digest are byte-identical. To check whether a file is one the customer already uploaded, for example a file a reviewer asked to replace, compute its SHA-256 before you upload it and compare it with `contentSha256` on the documents that the earlier submission's answers reference in `documentIds`. The field is `null` for documents stored before Swipelux recorded digests.
 
+A document answer must include at least one file that was not already returned for that request. When every file in the answer was returned in an earlier review, Swipelux refuses the answer with `documents_already_returned`. You can resend earlier files together with a new one. If a file was returned by mistake, upload it again to get a new document ID. The reviewer still sees the earlier decision.
+
 To retrieve a stored file later, call [`GET /v3/customers/{customerId}/documents/{documentId}/download`](/api-reference/documents/get-v3-customers-by-customer-id-documents-by-document-id-download). Swipelux returns a `url` that downloads the file as an attachment and expires after one hour. Archived documents return `404`.
 
 ### API answers
@@ -402,7 +450,7 @@ Take every requirement ID and answer type from the latest task. If the API repor
 
 #### Keep valid answers with `allowPartial`
 
-By default, one refused answer fails the whole request and Swipelux stores nothing. The response is `400 validation_error`, `400 invalid_document_reference`, or `409 absence_conflicts_with_profile`. Add `"allowPartial": true` when you want Swipelux to store the valid answers and refuse only the invalid ones:
+By default, one refused answer fails the whole request and Swipelux stores nothing. The response is `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned`, or `409 absence_conflicts_with_profile`. Add `"allowPartial": true` when you want Swipelux to store the valid answers and refuse only the invalid ones:
 
 ```json Partial submission request
 {
@@ -438,6 +486,7 @@ Each refused answer has one of these codes:
 | `invalid` | The answer does not meet the request's shape, format, or constraints, or the customer profile does not accept the value. |
 | `absence_conflicts_with_profile` | An absence was sent for a value the profile holds. |
 | `invalid_document_reference` | A referenced document cannot be used for this customer and request. |
+| `documents_already_returned` | Every file in the document answer was already returned for this request. Send a new file, alone or with earlier ones. |
 | `depends_on_refused_answer` | The answer is valid on its own but is judged together with a refused one. A conditional answer and the answer that controls it are kept or refused together. |
 
 More codes can be added. Treat an unknown code as `invalid`. `message` never repeats the submitted value.
