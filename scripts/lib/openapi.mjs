@@ -2,19 +2,19 @@ import { createHash } from "node:crypto";
 import { syntheticExampleChanges } from "./synthetic-examples.mjs";
 
 export const SOURCE_SHA256 =
-  "32bf3a03c0c0d890cf9c97dba09f1d520957900048d2dc814bc3cbb58a04596d";
-export const SOURCE_BASENAME = "openapi-v3-6bf834d.json";
+  "e7814f5ebf263dc0e1ccbe86a307796db4b909182d5e344e7de9d1484f2fb8eb";
+export const SOURCE_BASENAME = "openapi-v3-9668117.json";
 export const SOURCE_REPOSITORY = "swipelux/wallet-infrastructure";
-export const SOURCE_COMMIT = "6bf834de5c7550749ee9f6ee61f1fd10d3f354ed";
+export const SOURCE_COMMIT = "9668117addd3d6a12c1c37ad3650c50061153535";
 export const SOURCE_ROUTE = "/openapi-v3.json";
 export const EXPECTED_OUTPUT_SHA256 =
-  "b71e8da1a21e78334b68358de394f877a5c1bfb3ed24ac627a154d6828631e54";
+  "bdea12edae8aa04eea9aa9816bd78bc5865b7209b4bcd62d96c933901649529e";
 export const EXPECTED_COVERAGE_SHA256 =
-  "cdba437482ca0908881e13660df9783803684e55ae752877aa2e6d55e1e146fd";
+  "40d4155859d2723c650480e0d5f73cc6b9f5bbbe56bf598c92a7999b17c5b010";
 export const EXPECTED_TRANSFORMATIONS_SHA256 =
-  "fac1dc7ecaa7ceb8f59111c27308380e93acf7508a8428f638f2a343ad921617";
+  "b66105f47c87b4488a1d8b99ce6d0b5c6dd49d2ca10825876120d1d0fdbe183a";
 // Public API preparation timestamp, normalized to UTC whole seconds.
-export const APPROVED_GENERATED_AT = "2026-11-17T03:40:46.000Z";
+export const APPROVED_GENERATED_AT = "2026-12-11T07:17:43.000Z";
 export const HTTP_METHODS = new Set([
   "get",
   "post",
@@ -28,12 +28,14 @@ export const HTTP_METHODS = new Set([
 export const PREPARATION_VERSION = "1.6.0";
 
 export const EXPECTED_OPENAPI_COUNTS = Object.freeze({
-  paths: 55,
-  operations: 81,
+  paths: 61,
+  operations: 87,
   schemas: 94,
-  webhooks: 12,
+  webhooks: 13,
 });
 const CUSTOMER_WEBHOOKS = ["customer.created", "customer.updated"];
+// uploadToken authenticates POST /v3/documents/direct-upload.
+const PUBLIC_SECURITY_SCHEMES = Object.freeze(["apiKey", "uploadToken"]);
 const LEGACY_VERSION_PATTERN = /(^|[^A-Za-z0-9])v[12](?=$|[^A-Za-z0-9])/i;
 const LEGACY_REFERENCE_REASON =
   "Remove legacy API version references from the public contract.";
@@ -941,10 +943,6 @@ function expectedTransformationReasons(spec) {
       "/components/securitySchemes/serviceToken",
       "Remove non-public service-token authentication from the public contract.",
     ],
-    [
-      "/components/securitySchemes/uploadToken",
-      "Remove non-public upload-token authentication from the public contract.",
-    ],
   ]);
 
   for (const name of CUSTOMER_WEBHOOKS) {
@@ -1360,9 +1358,9 @@ export function validateOpenApi(spec, { prepared = false } = {}) {
       );
     }
     const schemes = Object.keys(spec?.components?.securitySchemes ?? {}).sort();
-    if (canonicalHash(schemes) !== canonicalHash(["apiKey"])) {
+    if (canonicalHash(schemes) !== canonicalHash(PUBLIC_SECURITY_SCHEMES)) {
       throw new Error(
-        `Public security schemes must contain only apiKey; received ${schemes.join(", ")}`,
+        `Public security schemes must be ${PUBLIC_SECURITY_SCHEMES.join(", ")}; received ${schemes.join(", ")}`,
       );
     }
     validatePreparedHrefs(spec);
@@ -1460,10 +1458,7 @@ export function prepareOpenApi(
       throw new Error(`Missing required source security scheme: ${name}`);
     }
   }
-  assertSecuritySchemesUnreferenced(sourceSnapshot, [
-    "serviceToken",
-    "uploadToken",
-  ]);
+  assertSecuritySchemesUnreferenced(sourceSnapshot, ["serviceToken"]);
 
   const sourceCoverage = buildCoverage(sourceSnapshot);
   const spec = structuredClone(sourceSnapshot);
@@ -1501,12 +1496,6 @@ export function prepareOpenApi(
     transformations,
     "/components/securitySchemes/serviceToken",
     "Remove non-public service-token authentication from the public contract.",
-  );
-  addDeletion(
-    spec,
-    transformations,
-    "/components/securitySchemes/uploadToken",
-    "Remove non-public upload-token authentication from the public contract.",
   );
 
   for (const { pointer, value } of LEGACY_REFERENCE_REWRITES) {
