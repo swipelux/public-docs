@@ -8,11 +8,11 @@ export const SOURCE_REPOSITORY = "swipelux/wallet-infrastructure";
 export const SOURCE_COMMIT = "9668117addd3d6a12c1c37ad3650c50061153535";
 export const SOURCE_ROUTE = "/openapi-v3.json";
 export const EXPECTED_OUTPUT_SHA256 =
-  "bdea12edae8aa04eea9aa9816bd78bc5865b7209b4bcd62d96c933901649529e";
+  "45a55ba1f32cc582f9288059c7b36904979a9ccf520e5f50f088efa419bfbf63";
 export const EXPECTED_COVERAGE_SHA256 =
-  "40d4155859d2723c650480e0d5f73cc6b9f5bbbe56bf598c92a7999b17c5b010";
+  "f9d144f6522729856e26587f1cc7a8eb55e4ce381bc187f64a3cf2f50ea8f2d0";
 export const EXPECTED_TRANSFORMATIONS_SHA256 =
-  "b66105f47c87b4488a1d8b99ce6d0b5c6dd49d2ca10825876120d1d0fdbe183a";
+  "93daf047ed743991fd2a43a113cf523d4ecbc987b73e355cf5bd92f2426f8433";
 // Public API preparation timestamp, normalized to UTC whole seconds.
 export const APPROVED_GENERATED_AT = "2026-12-11T07:17:43.000Z";
 export const HTTP_METHODS = new Set([
@@ -97,8 +97,8 @@ const PLAIN_LANGUAGE_REWRITES = Object.freeze([
   {
     pointer:
       "/paths/~1v3~1customers~1{customerId}~1capabilities~1{capabilityId}~1tasks-preview/get/description",
-    from: "Returns descriptor-only tasks from one pinned, side-effect-free evaluation snapshot. Repeating the optional `institutions` query parameter previews the same explicit institution selection accepted by capability creation; omission selects applicable defaults.",
-    to: "Previews the tasks that requesting this capability would open, without creating anything. Repeat the optional `institutions` query parameter to preview the same institution selection that capability creation accepts; omit it to preview the default institutions.",
+    from: "Returns descriptor-only tasks from one pinned, side-effect-free evaluation snapshot. Repeating the optional `institutions` query parameter previews the same explicit institution selection accepted by capability creation; omission selects applicable defaults, or the only institution that serves the customer when no default does.",
+    to: "Previews the tasks that requesting this capability would open, without creating anything. Repeat the optional `institutions` query parameter to preview the same institution selection that capability creation accepts; omit it to preview the default institutions, or the only institution that serves the customer when there is no default.",
   },
   {
     pointer:
