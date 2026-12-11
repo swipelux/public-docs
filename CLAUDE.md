@@ -16,6 +16,7 @@ This repository contains the Mintlify source for Swipelux public documentation. 
 - Do not invent legal, webhook-security, retry, permission, availability, or product-behavior claims.
 - Keep Terms-of-Service pages out of the approved initial scope.
 - Keep generated API details aligned with `openapi.json`; write narrative guidance in MDX.
+- Never name a payment provider (for example BlindPay, Dakota, Due Network, Align, DFNS, Wert, OneMoney, Veem, BVNK, NEAR Intents, Fireblocks, Banxa) in pages, `openapi.json` values or keys, examples, ids, or URLs. Name the bank instead. Sumsub may be named. `npm run check` enforces this through `scripts/lib/provider-names.mjs`.
 
 ## Style
 

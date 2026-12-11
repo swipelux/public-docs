@@ -185,3 +185,10 @@ test("generated errors content excludes provider names and internal terms", () =
     assert.ok(!normalized.includes(term), term);
   }
 });
+
+test("generated errors check rejects provider names and internal terms", () => {
+  for (const text of ["Refused by BlindPay.", "Dakota is unavailable.", "Use due_usd_bank.", "See /internal/ops."]) {
+    assert.throws(() => assertNoForbiddenGeneratedTerms(text), /forbidden terms/, text);
+  }
+  assert.doesNotThrow(() => assertNoForbiddenGeneratedTerms("Import the verification from Sumsub."));
+});

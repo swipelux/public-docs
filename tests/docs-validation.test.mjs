@@ -413,6 +413,59 @@ test("allows institution logo assets on the wallet host", () => {
   );
 });
 
+test("rejects payment provider names in published pages", () => {
+  for (const [path, body] of [
+    ["integration/example.mdx", "Payouts settle through BlindPay."],
+    ["integration/example.mdx", "Accounts open at Dakota."],
+    ["knowledge-base/example.mdx", "Due Network holds the funds."],
+    ["integration/example.mdx", "See https://due.network/docs."],
+    ["integration/example.mdx", "Send `due_chf_bank_v1` as the institution."],
+    ["integration/example.mdx", "The format is `align_kyc`."],
+    ["integration/example.mdx", "AlignLabs issues the account."],
+    ["integration/example.mdx", "OneMoney or 1money custody."],
+    ["integration/example.mdx", "Wallets run on DFNS."],
+    ["integration/example.mdx", "Fireblocks signs the transfer."],
+    ["integration/example.mdx", "Banxa sells the asset."],
+    ["integration/example.mdx", "Wert processes cards."],
+    ["integration/example.mdx", "Card checkout opens wertio."],
+    ["integration/example.mdx", "Veem sends the wire."],
+    ["integration/example.mdx", "BVNK settles the payment."],
+    ["integration/example.mdx", "NEAR Intents swaps the asset."],
+    ["de/integration/example.mdx", "Auszahlungen laufen über BlindPay."],
+    ["it/integration/example.mdx", "Il conto è aperto da Due Network."],
+  ]) {
+    assertHasError(validatePublishedText(path, validPage(body)), /provider name/);
+  }
+});
+
+test("allows ordinary words that resemble provider names", () => {
+  for (const [path, body] of [
+    ["de/integration/example.mdx", "Der Wert des Feldes ist eine Zeichenkette."],
+    ["hu/integration/example.mdx", "A mező Wert értéke."],
+    ["it/integration/example.mdx", "Scegli tra due network supportati."],
+    ["integration/example.mdx", "Customers in North Dakota and South Dakota are served."],
+    ["integration/example.mdx", "Each quote prices one money movement due by the deadline."],
+    ["integration/example.mdx", "Swipelux imports verifications from Sumsub."],
+  ]) {
+    assert.deepEqual(validatePublishedText(path, validPage(body)), [], body);
+  }
+});
+
+test("rejects payment provider names in openapi.json values and keys", () => {
+  assertHasError(
+    validatePublishedJsonStrings("openapi.json", {
+      components: { schemas: { Format: { enum: ["dakota_legal_form"] } } },
+    }),
+    /openapi\.json#\/components\/schemas\/Format\/enum\/0: provider name/,
+  );
+  assertHasError(
+    validatePublishedJsonStrings("openapi.json", {
+      components: { schemas: { Account: { properties: { blindpayId: {} } } } },
+    }),
+    /provider name BlindPay in a key/,
+  );
+});
+
 test("rejects internal documentation implementation details in Integration pages", () => {
   for (const value of [
     "openapi-coverage.json",
@@ -995,6 +1048,31 @@ test("documentation CLI rejects malformed arguments before validation", () => {
   }
 });
 
+test("documentation CLI rejects a provider name in a page and in openapi.json", () => {
+  const fixture = createCompleteCliFixture();
+  try {
+    writeFixtureFile(
+      fixture,
+      "integration/overview.mdx",
+      validPage("Pooled accounts open at Dakota."),
+    );
+    writeFixtureJson(fixture, "openapi.json", {
+      "x-swipelux-problems": committedOpenApi["x-swipelux-problems"],
+      components: { schemas: { Format: { enum: ["blindpay_ownership"] } } },
+    });
+    const result = runDocsCli(fixture);
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /integration\/overview\.mdx: provider name Dakota/);
+    assert.match(
+      result.stderr,
+      /openapi\.json#\/components\/schemas\/Format\/enum\/0: provider name BlindPay/,
+    );
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
 test("documentation CLI rejects an invalid committed phase marker", () => {
   const fixture = createCompleteCliFixture();
   try {
@@ -1477,7 +1555,7 @@ test("rejects omitting any approved non-Terms source page", () => {
 test("validates the committed redirect inventory", () => {
   const { inventory, marker } = committedRedirectState();
 
-  assert.equal(inventory.length, 190);
+  assert.equal(inventory.length, 200);
   assert.ok(["current", "final"].includes(marker.phase));
   assert.equal(assertRedirectRepositoryState(marker, inventory), marker.phase);
 });

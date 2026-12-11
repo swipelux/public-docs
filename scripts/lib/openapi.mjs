@@ -2,19 +2,19 @@ import { createHash } from "node:crypto";
 import { syntheticExampleChanges } from "./synthetic-examples.mjs";
 
 export const SOURCE_SHA256 =
-  "32bf3a03c0c0d890cf9c97dba09f1d520957900048d2dc814bc3cbb58a04596d";
-export const SOURCE_BASENAME = "openapi-v3-6bf834d.json";
+  "f98086fc5bcb6befa2ca7eec91688bda504285a494be9a50ca61accdfa9cadc1";
+export const SOURCE_BASENAME = "openapi-v3-a54f3e7.json";
 export const SOURCE_REPOSITORY = "swipelux/wallet-infrastructure";
-export const SOURCE_COMMIT = "6bf834de5c7550749ee9f6ee61f1fd10d3f354ed";
+export const SOURCE_COMMIT = "a54f3e731d005b0a39b90565a05a3a4ed1535ceb";
 export const SOURCE_ROUTE = "/openapi-v3.json";
 export const EXPECTED_OUTPUT_SHA256 =
-  "b71e8da1a21e78334b68358de394f877a5c1bfb3ed24ac627a154d6828631e54";
+  "923bdbc831927af0f3bf89563a0327b3fcae6b7123799980728ad20f5f09afc3";
 export const EXPECTED_COVERAGE_SHA256 =
-  "cdba437482ca0908881e13660df9783803684e55ae752877aa2e6d55e1e146fd";
+  "46ffae1bcb1b9de59d1e6f5ed471b2d4b9810e9516db5199682048b08d3ea2e7";
 export const EXPECTED_TRANSFORMATIONS_SHA256 =
-  "fac1dc7ecaa7ceb8f59111c27308380e93acf7508a8428f638f2a343ad921617";
+  "016418a811592f2ea82d2d4d170bea3d6cd68e3c9a9e2d47d4c1f937b1974703";
 // Public API preparation timestamp, normalized to UTC whole seconds.
-export const APPROVED_GENERATED_AT = "2026-11-17T03:40:46.000Z";
+export const APPROVED_GENERATED_AT = "2026-12-06T20:15:00.000Z";
 export const HTTP_METHODS = new Set([
   "get",
   "post",
@@ -28,8 +28,8 @@ export const HTTP_METHODS = new Set([
 export const PREPARATION_VERSION = "1.6.0";
 
 export const EXPECTED_OPENAPI_COUNTS = Object.freeze({
-  paths: 55,
-  operations: 81,
+  paths: 58,
+  operations: 84,
   schemas: 94,
   webhooks: 12,
 });
@@ -95,20 +95,20 @@ const PLAIN_LANGUAGE_REWRITES = Object.freeze([
   {
     pointer:
       "/paths/~1v3~1customers~1{customerId}~1capabilities~1{capabilityId}~1tasks-preview/get/description",
-    from: "Returns descriptor-only tasks from one pinned, side-effect-free evaluation snapshot. Repeating the optional `institutions` query parameter previews the same explicit institution selection accepted by capability creation; omission selects applicable defaults.",
-    to: "Previews the tasks that requesting this capability would open, without creating anything. Repeat the optional `institutions` query parameter to preview the same institution selection that capability creation accepts; omit it to preview the default institutions.",
+    from: "Returns descriptor-only tasks from one pinned, side-effect-free evaluation snapshot. Repeating the optional `institutions` query parameter previews the same explicit institution selection accepted by capability creation; omission selects applicable defaults, or the only institution that serves the customer when no default does.",
+    to: "Previews the tasks that requesting this capability would open, without creating anything. Repeat the optional `institutions` query parameter to preview the same institution selection that capability creation accepts; omit it to preview the default institutions, or the only institution that serves the customer when no default does.",
   },
   {
     pointer:
       "/paths/~1v3~1customers~1{customerId}~1capabilities~1{capabilityId}/post/description",
-    from: "Requests a customer capability by permanent capability id. Requesting a canceled capability with a new idempotency key starts a fresh lifecycle after current eligibility and routing checks pass. For bank-backed capabilities, omitted or empty `institutions` lists select applicable defaults; a non-empty list explicitly overrides defaults. When customer intake is incomplete, the capability is created in `restricted` with open tasks and durable planned application identities, while provider submission is deferred until those tasks are satisfied. Known ineligible variants fail instead of silently falling back. The response's `accountProvisioning` reports account issuance separately from entitlement status. Send `Idempotency-Key` for every POST; the same key and body replay the original response, except `accountProvisioning`, which is a read-time projection and is recomputed on every replay so it never reports stale issuance.",
-    to: "Requests a customer capability by its capability id. Requesting a canceled capability with a new idempotency key starts it again once current eligibility and routing checks pass. For bank-backed capabilities, an omitted or empty `institutions` list selects the default institutions; a non-empty list overrides them. When customer onboarding is incomplete, the capability is created as `restricted` with open tasks and its planned applications, and submission waits until those tasks are complete. Known ineligible variants fail instead of silently falling back. The response's `accountProvisioning` reports account issuance separately from the capability status. Send `Idempotency-Key` for every POST; the same key and body replay the original response, except `accountProvisioning`, which is recalculated on every replay so it never reports stale issuance.",
+    from: "Requests a customer capability by permanent capability id. Requesting a canceled capability with a new idempotency key starts a fresh lifecycle after current eligibility and routing checks pass. For bank-backed capabilities, omitted or empty `institutions` lists select applicable defaults, or the only institution that serves the customer when no default does; when several non-default institutions serve it, the request must name one. A non-empty list explicitly overrides defaults. When customer intake is incomplete, the request leaves open tasks and durable planned application identities, and provider submission is deferred until those tasks are satisfied. The capability's status derives from its related application cases: it is usually `restricted` while those tasks are open, and it is already `ready` when another case supplies the capability while the newly requested bank's intake is open. Known ineligible variants fail instead of silently falling back. The response's `accountProvisioning` reports account issuance separately from entitlement status. Send `Idempotency-Key` for every POST; the same key and body replay the original response, except `accountProvisioning`, which is a read-time projection and is recomputed on every replay so it never reports stale issuance.",
+    to: "Requests a customer capability by its capability id. Requesting a canceled capability with a new idempotency key starts it again once current eligibility and routing checks pass. For bank-backed capabilities, an omitted or empty `institutions` list selects the default institutions, or the only institution that serves the customer when no default does; when several non-default institutions serve the customer, name one. A non-empty list overrides the defaults. When customer onboarding is incomplete, the request opens tasks and plans the applications, and submission waits until those tasks are complete. The capability's status follows its applications: it is usually `restricted` while those tasks are open, and it is already `ready` when another application provides the capability while the newly requested bank's tasks are open. Known ineligible variants fail instead of silently falling back. The response's `accountProvisioning` reports account issuance separately from the capability status. Send `Idempotency-Key` for every POST; the same key and body replay the original response, except `accountProvisioning`, which is recalculated on every replay so it never reports stale issuance.",
   },
   {
     pointer:
       "/paths/~1v3~1customers~1{customerId}~1capabilities~1{capabilityId}~1cancel/post/description",
-    from: "Cancels a `pending`, `restricted` or `ready` capability that has no active linked accounts or transfers. The `stablecoin_transfers` capability granted when a customer is created cannot be canceled. Cancellation ends this capability only: its applications keep their status, tasks and approvals, and other capabilities that use the same applications are unaffected. Tasks that belong only to this capability are canceled. The canceled capability remains readable, listing its applications at their current status without open tasks, until a new create request reopens it; that request reuses an existing application at the institution it selects. `accountProvisioning` continues to report account issuance separately. An idempotent replay returns the original response except `accountProvisioning`, which is recomputed at read time.",
-    to: "Cancels a `pending`, `restricted`, or `ready` capability that has no active linked accounts or transfers. The `stablecoin_transfers` capability that every new customer receives cannot be canceled. Cancellation ends this capability only: its applications keep their status, tasks, and approvals, and other capabilities that use the same applications are unaffected. Tasks that belong only to this capability are canceled. The canceled capability stays readable, listing its applications at their current status without open tasks, until a new create request reopens it. That request reuses an existing application at the institution it selects. `accountProvisioning` keeps reporting account issuance separately. Replaying the request returns the original response, except `accountProvisioning`, which is recalculated when read.",
+    from: "Cancels a `pending`, `restricted` or `ready` capability that has no active linked accounts or transfers. The `stablecoin_transfers` capability granted when a customer is created cannot be canceled. Cancellation ends this capability only: its applications keep their status, tasks and approvals, and other capabilities that use the same applications are unaffected. Tasks that belong only to this capability are canceled. The canceled capability remains readable, listing its applications at their current status without open tasks, until a new create request reopens it; that request joins the customer's current application at the institution it selects (`200`) or opens a new one (`201`), as the create route describes. A canceled `card` or `stablecoin_transfers` capability is not reopened: requesting it again answers `409 capability_not_reopenable`. `accountProvisioning` continues to report account issuance separately. An idempotent replay returns the original response except `accountProvisioning`, which is recomputed at read time.",
+    to: "Cancels a `pending`, `restricted`, or `ready` capability that has no active linked accounts or transfers. The `stablecoin_transfers` capability that every new customer receives cannot be canceled. Cancellation ends this capability only: its applications keep their status, tasks, and approvals, and other capabilities that use the same applications are unaffected. Tasks that belong only to this capability are canceled. The canceled capability stays readable, listing its applications at their current status without open tasks, until a new create request reopens it. That request joins the customer's current application at the institution it selects (`200`) or opens a new one (`201`), as the create operation describes. A canceled `card` or `stablecoin_transfers` capability is not reopened: requesting it again returns `409 capability_not_reopenable`. `accountProvisioning` keeps reporting account issuance separately. Replaying the request returns the original response, except `accountProvisioning`, which is recalculated when read.",
   },
   {
     pointer:
@@ -118,13 +118,13 @@ const PLAIN_LANGUAGE_REWRITES = Object.freeze([
   },
   {
     pointer: "/paths/~1v3~1tasks~1{taskId}/get/description",
-    from: "Returns a merchant-wide task detail projection without hosted-session URLs.",
-    to: "Returns one task from any customer in the current space, without hosted-session URLs.",
+    from: "Returns a merchant-wide task detail projection without hosted-session URLs. Bank-bound document requirements carry the receiving Bank's per-file limit in request.constraints.maxSizeBytes; a stricter authored limit is preserved.",
+    to: "Returns one task from any customer in the current space, without hosted-session URLs. Document requirements that go to a bank carry that bank's per-file size limit in request.constraints.maxSizeBytes, unless the task sets a stricter limit.",
   },
   {
     pointer: "/paths/~1v3~1customers~1{customerId}~1tasks~1{taskId}/get/description",
-    from: "Returns the authorized task action surface with its immutable allowed submission channels in canonical direct_submission then verification_session order. Process KYC sessions expose exact customer/task/session first-party action URLs only while action is required; in-review, completed or reused, rejected, and canceled process sessions omit action fields. Process, execution, completion, reuse, and provider-configuration identities remain internal.",
-    to: "Returns the task, the actions you can take, and its allowed submission channels, listed as direct_submission before verification_session. KYC verification sessions include action URLs only while action is required; sessions that are in review, completed or reused, rejected, or canceled omit action fields.",
+    from: "Bank-bound document requirements carry the receiving Bank's per-file limit in request.constraints.maxSizeBytes; a stricter authored limit is preserved. Returns the authorized task action surface with its immutable allowed submission channels in canonical direct_submission then verification_session order. Process KYC sessions expose exact customer/task/session first-party action URLs only while action is required; in-review, completed or reused, rejected, and canceled process sessions omit action fields. Process, execution, completion, reuse, and provider-configuration identities remain internal.",
+    to: "Returns the task, the actions you can take, and its allowed submission channels, listed as direct_submission before verification_session. KYC verification sessions include action URLs only while action is required; sessions that are in review, completed or reused, rejected, or canceled omit action fields. Document requirements that go to a bank carry that bank's per-file size limit in request.constraints.maxSizeBytes, unless the task sets a stricter limit.",
   },
   {
     pointer:
