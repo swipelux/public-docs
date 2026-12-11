@@ -23,6 +23,10 @@ const SANDBOX_GUIDE_OPERATIONS = [
     "post",
     "/v3/sandbox/customers/{customerId}/capabilities/{capabilityId}/status",
   ],
+  [
+    "post",
+    "/v3/sandbox/customers/{customerId}/capabilities/{capabilityId}/institution-hold",
+  ],
   ["post", "/v3/sandbox/tasks"],
   ["post", "/v3/sandbox/tasks/{taskId}/review"],
   ["post", "/v3/sandbox/transfers/{transferId}/state"],
@@ -270,7 +274,7 @@ test("webhooks verify, persist, acknowledge, and refetch safely", () => {
   assert.doesNotMatch(text, /exactly[- ]once|strictly ordered|retry after \d+/i);
 });
 
-test("sandbox documents the five current API v3 controls", () => {
+test("sandbox documents the six current API v3 controls", () => {
   const text = requiredPage("integration/sandbox");
   const linked = operationLinks(text)
     .filter(({ path }) => path.startsWith("/v3/sandbox/"))

@@ -9,7 +9,7 @@ Migráld az integrációdat v1 és v2 API-ról v3-ra két lépésben:
 - **1. rész, a koncepció.** Ezt olvasd el először. A v3 nem átnevezés, hanem újratervezés: ha a régi végpontokat egy az egyben leképezed, hadakozni fogsz az API-val. Az itt eltöltött tíz perc napokat spórol később.
 - **2. rész, az API.** Végpontonkénti leképezés, kéréspéldák, állapotgépek és egy migrációs ellenőrzőlista.
 
-A produkciós OpenAPI specifikációra alapozva ([platform.swipelux.com/openapi.json](https://platform.swipelux.com/openapi.json)). A v1 és v2 továbbra is él, és még nincsenek elavultnak nyilvánítva; minden új képesség-, címzett-, feladat- és árajánlati funkció kizárólag v3-on kerül kiadásra. Iratkozz fel az `api.deprecation` webhook eseményre a kivezetési értesítésekhez.
+A produkciós OpenAPI v3 specifikációra alapozva ([platform.swipelux.com/openapi-v3.json](https://platform.swipelux.com/openapi-v3.json)). A v1 és v2 API elavultnak minősül, és 2026. december 24-én kivezetésre kerül; minden új képesség-, címzett-, feladat- és árajánlati funkció kizárólag v3-on kerül kiadásra. Iratkozz fel az `api.deprecation` webhook eseményre a kivezetési értesítésekhez.
 
 <Info>
   **Tartalom.** 1. rész: 1.1 miért létezik a v3, 1.2 objektummodell, 1.3 képességenkénti készenlét, 1.4 feladathurok, 1.5 pénzmozgás, 1.6 állapotgépek, 1.7 konvenciók, 1.8 aranyút. 2. rész: 2.1 ügyfelek, 2.2 képességek, 2.3 feladatok és beadványok, 2.4 számlák, 2.5 címzettek és rendeltetési helyek, 2.6 árajánlatok és átutalások, 2.7 webhookok, 2.8 sandbox, 2.9 örökölt végpontok, 2.10 migrációs sorrend, 2.11 buktatók ellenőrzőlistája.
@@ -227,7 +227,7 @@ flowchart LR
 | `POST /v1/customers`, `POST /v1/customers/business`, `POST /v2/customers` | `POST /v3/customers` (egy végpont, `type: individual \| business`) |
 | `GET/PUT/DELETE /v1/customers/{id}`, `/v1/customers/business/{id}`, `/v2/customers/{customerId}` | `GET/PATCH/DELETE /v3/customers/{customerId}` |
 | `GET /v1/customers` (lista) | `GET /v3/customers` (kurzor-lapozott, beágyazott képesség-összefoglalókkal) |
-| `GET /v1/customers/balances` (kötegelt), `GET /v1/customers/{id}/balances` | Nincs egyenleg-végpont, az egyenlegek a számlákon élnek: olvasd a `balances`-t a `GET /v3/customers/{customerId}/accounts` végponton |
+| `GET /v1/customers/balances` (kötegelt), `GET /v1/customers/{id}/balances` | Nincs egyenleg-végpont, az egyenlegek a kiállított tárca-számlákon élnek: a `GET /v3/customers/{customerId}/accounts?includeBalances=true` egyetlen hívásban visszaadja egy ügyfél összes tárcájának `balances` mezőjét, a `GET /v3/customers/{customerId}/accounts/{accountId}` pedig mindig tartalmazza az egyenlegeket. Nincs kereskedő-szintű kötegelt olvasás |
 | `POST/GET .../shareholders` (v1 üzleti) | `POST/GET /v3/customers/{customerId}/related-parties` (plusz `GET/PATCH/DELETE .../related-parties/{relatedPartyId}`) |
 | `POST /v1/customers/business/{id}/kyb` (beküldés), `GET .../kyb` (státusz) | Nincs KYB-beküldő hívás, kérj egy képességet (2.2) és válaszolj a feladataira (2.3); a verdikt képesség- és feladatállapotként jelenik meg |
 | `POST /v1/customers/{id}/kyc`, `.../kyc/import`, SDK token végpontok | Feladatrendszer (2.3); a hosztolt verifikáció `verificationSessions`-ként jelenik meg a feladatokon belül |
@@ -314,13 +314,13 @@ Minden örökölt dokumentumfelület ugyanarra a cserére képeződik le: olvasd
 | `GET/POST /v1/customers/business/{id}/documents` (plusz `PUT/DELETE .../{docId}`) | `GET /v3/.../tasks` plusz `POST .../tasks/{taskId}/submissions` |
 | `GET/POST .../shareholders/{shareholderId}/documents` (plusz `GET/PUT/DELETE .../{docId}`) | `GET /v3/.../tasks` plusz `POST .../tasks/{taskId}/submissions` |
 | `GET/POST/DELETE /v2/.../documents` (plusz `/{documentId}`) | `GET /v3/.../tasks` plusz `POST .../tasks/{taskId}/submissions` |
-| `POST /v2/.../documents/upload-token` plusz `POST /v2/documents/direct-upload` | Tölts fel közvetlenül az API-kulcsoddal (lent), vagy küldj egy friss direct-upload `storageKey`-t JSON-ként a `POST /v3/.../documents` végpontra öt percen belül |
+| `POST /v2/.../documents/upload-token` plusz `POST /v2/documents/direct-upload` | Ugyanaz a folyamat v3-on: `POST /v3/customers/{customerId}/documents/upload-token`, majd `POST /v3/documents/direct-upload` ezzel a tokennel, majd küldd el a visszakapott `storageKey`-t JSON-ként a `POST /v3/.../documents` végpontra öt percen belül. Vagy tölts fel közvetlenül az API-kulcsoddal (lent) |
 | `POST /v1/customers/documents/upload`, `POST /v1/document` (örökölt bevételek) | Megszűnt, tölts fel közvetlenül az API-kulcsoddal (lent) |
 | `POST /v1/customers/{id}/kyc` plusz SDK tokenek | Feladat `verificationSessions` (hosztolt verifikáció); nincs közvetlen „KYC indítása” hívás |
 
 A hurok körül:
 
-- **Nyers fájltárolás**: `POST/GET/DELETE /v3/customers/{customerId}/documents` (plusz `/{documentId}` és `GET .../{documentId}/download`), tölts fel egyszer az API-kulcsoddal, majd hivatkozz a dokumentum-azonosítókra a beküldési válaszokban. Ez felváltja az összes upload-token és direct-upload bevételt. A `POST .../documents` JSON-törzset is elfogad (`storageKey`, `fileName`, `type`), amely egy még friss, ügyfél-hatókörű hivatkozást használ fel a `POST /v2/documents/direct-upload` végpontról, így a parkolt feltöltések a bájtok újraküldése nélkül migrálhatók. Minden v3 dokumentumerőforrás tartalmazza a `contentSha256` mezőt (`sha256:<hex>`, vagy `null` a kivonatok rögzítése előtt tárolt dokumentumoknál), így észlelheted egy bájtra azonos fájl újrafeltöltését.
+- **Nyers fájltárolás**: `POST/GET/DELETE /v3/customers/{customerId}/documents` (plusz `/{documentId}` és `GET .../{documentId}/download`), tölts fel egyszer az API-kulcsoddal, majd hivatkozz a dokumentum-azonosítókra a beküldési válaszokban. Ez felváltja az összes v1 és v2 dokumentumbevételt. Azokhoz a fájlokhoz, amelyek túl nagyok ahhoz, hogy a saját backendeden haladjanak át (25 MB-ig), hozz létre rövid élettartamú tokent a `POST .../documents/upload-token` hívással, és a bájtokat a kliensről küldd el a `POST /v3/documents/direct-upload` végpontra. A `POST .../documents` JSON-törzset fogad el (`storageKey`, `fileName`, `type`), amely felhasználja az e feltöltés által visszaadott, még friss hivatkozást. A `POST /v2/documents/direct-upload` végpontról származó hivatkozást ugyanígy elfogadja, így a parkolt feltöltések a bájtok újraküldése nélkül migrálhatók. Minden v3 dokumentumerőforrás tartalmazza a `contentSha256` mezőt (`sha256:<hex>`, vagy `null` a kivonatok rögzítése előtt tárolt dokumentumoknál), így észlelheted egy bájtra azonos fájl újrafeltöltését.
 - **Új olvasások**: `GET /v3/tasks` (kereskedő-szintű bejövő láda), `GET /v3/transfers/{transferId}/tasks`, `GET .../tasks/{taskId}/history`, `GET .../tasks/{taskId}/submissions` (plusz `/{submissionId}`).
 
 Beküldés (illusztratív):
@@ -372,7 +372,7 @@ Létrehozás, `origin` plusz `type` szerinti diszkriminációval. A kiállított
 
 - A `country` kiállított bankszámlákon opcionális (metódusonként alapértelmezett); külső **bank**számlákon add meg explicit módon. A tárca-számlákon egyáltalán nincs ország.
 - A `settlement.accountId` kötelező kiállított bankszámlákon: azt a kiállított tárca-számlát nevezi meg, amely megkapja a bankszámlára beérkező befizetésekből elszámolt pénzeszközöket.
-- A kiállított számlák közzéteszik: `details` (IBAN vagy routing plusz számla vagy cím), verzionált `routing` (a befizetési koordináták forogva változhatnak, mindig a legfrissebb olvasást rendereld), `fees`, `balances`.
+- A kiállított számlák közzéteszik: `details` (IBAN vagy routing plusz számla vagy cím), verzionált `routing` (a befizetési koordináták forogva változhatnak, mindig a legfrissebb olvasást rendereld), `fees`, valamint kiállított tárcák esetén `balances` (egyetlen számla olvasásakor, illetve a listán, ha megadod az `includeBalances=true` paramétert). A `balancesUnread: true` azt jelenti, hogy az egyenleget nem sikerült beolvasni, ezért az üres `balances` nem jelent üres tárcát: olvasd újra később.
 - Hálózatok: `polygon`, `ethereum`, `base`, `arbitrum`, `optimism`, `bsc`, `avalanche`.
 - A képesség-kapu csak a **kiállított** számlákra vonatkozik: egy nem-ready képesség elleni létrehozás képességkódos hibával elbukik, kérd meg először a képességet (2.2). A külső számláknak nincs szükségük képességre (és ügyfél-jóváhagyásra sem); csak kérés-séma és bankadat-validációt kapnak.
 - A kiállított bankszámlák `provisioning`-ban születnek `details: null`-lal. Pollozd a számlát vagy figyeld az `account.status_changed`-et, amíg `ready` nem lesz.
@@ -392,7 +392,7 @@ A v2-nek nem volt címzett-fogalma. Ha v2-n vagy és harmadik feleknek fizetsz k
 
 - **Recipient** egyenlő azzal, hogy ki: `individual` (kereszt- és vezetéknév) vagy `business` (cégnév), kötelező `relationship` mezővel (`employee`, `contractor`, `vendor`, `subsidiary`, `merchant`, `customer`, `landlord`, `family`, `other`). A címzettek és rendeltetési helyek csak harmadik felekre vonatkoznak. Egy első felet érintő kifizetés egyáltalán nem használ címzettet: cél az ügyfél saját `acc_` számláinak egyike, mint az árajánlat `destinationId`-je (2.6).
 - **Destination** egyenlő azzal, hogy hova: módszerenként típusos, `sepa` (iban, bic opcionális), `ach` vagy `wire` (routing plusz számla), `swift` (teljes koordináták plusz opcionális közvetítő), `spei` (clabe), `pse`, `transfers_3_0` (cbu) stb., plusz tárca-rendeltetések. Minden rendeltetésnek saját státusza van. Figyeld a `destination.status_changed`-et.
-- A fiat rendeltetések a címzett teljes `address` mezőjét (utca, város, irányítószám, ország) **igénylik** létrehozás előtt. A hiányzó részek `422 recipient_address_required` hibával buknak el. A tárca-rendeltetések átugorják a címet, de felső szintű `ownership` mezőt igényelnek (`self_custodied`, vagy `custodial` egy letétkezelő nevével).
+- A fiat rendeltetések a címzett teljes `address` mezőjét (utca, város, irányítószám, ország) **igénylik** létrehozás előtt. Az Egyesült Arab Emírségek (`AE`) címeiben nincs irányítószám, ezért ezeknél hagyd ki a `postalCode` mezőt. A hiányzó részek `422 recipient_address_required` hibával buknak el. A tárca-rendeltetések átugorják a címet, de felső szintű `ownership` mezőt igényelnek (`self_custodied`, vagy `custodial` egy letétkezelő nevével).
 - A kedvezményezett-név pontossága számít: a fogadó bankok a számla **jogi** nevét egyeztetik. Küldd el a pontos jogi keresztnév plusz vezetéknevet vagy cégnevet, ne egy megjelenítési becenevet.
 - A módszerenkénti rendeltetésmező-sémák az OpenAPI specifikációban vannak.
 
@@ -477,12 +477,12 @@ A v3 sandbox végponttól végpontig szimulálja a felülvizsgálati hurkot: hoz
 
 ### 2.9 Örökölt végpontok v3 helyettesítés nélkül
 
-Ezeknek nincs v3 helyettesítése. A legtöbb változatlanul v1-en marad (tartsd meg a meglévő hívásaidat); kettő teljesen kivezetésre kerül (lásd a rendelkezést):
+Ezeknek nincs v3 helyettesítése. Az utolsó kivételével mind kivezetésre kerül legkésőbb 2026. december 24-én, amikor a v1 véget ér (lásd a rendelkezést):
 
 | Végpont | Rendelkezés |
 | --- | --- |
-| `GET /v1/merchant-kyb/creation-gate`, `POST /v1/merchant-kyb/{customerId}/submit`, `POST /v1/merchant-kyb/parked-url`, `POST /v1/merchant-kyb/upload-token` | A saját kereskedői KYB onboardingod (nem az ügyfél KYB-ja), változatlan v1-en |
-| `POST /v1/merchant-wallets/get-or-create` | Kereskedői treasury tárca-segéd, változatlan v1-en |
+| `GET /v1/merchant-kyb/creation-gate`, `POST /v1/merchant-kyb/{customerId}/submit`, `POST /v1/merchant-kyb/parked-url`, `POST /v1/merchant-kyb/upload-token` | A saját céged onboardingja (nem az ügyfél KYB-ja). A v1-gyel együtt kivezetve, az irányítópulton végezd el |
+| `POST /v1/merchant-wallets/get-or-create` | Kereskedői treasury tárca-segéd. Kivezetve |
 | `GET /v1/meta/accounts/relationships` | Nyugdíjazva, a címzett `relationship` enumja rögzített és inline dokumentált (2.5) |
 | `GET /v1/meta/kyb/documents` | Nyugdíjazva, a v3 feladatok esetenként deklarálják a szükséges dokumentumokat a `requirements[]`-en keresztül (2.3); nincs statikus katalógus |
 | `GET /statecharts` (plusz `/{machineId}`, `/{machineId}/svg`, `/explorer`, `/validate`) | Verzió-semleges publikus állapotgép-hivatkozási oldalak, változatlan |

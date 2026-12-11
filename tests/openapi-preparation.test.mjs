@@ -38,11 +38,11 @@ const fixtureExpectations = Object.freeze({
   sourceSha256:
     "54f644dd824b55a23c5628a5314ec4c6cd6402476405b63d1cc3c09b9fad20c9",
   outputSha256:
-    "073eedcff602c9da91f068efb238b532be68b94c29cdebbfa6021da9e547d168",
+    "a2851d9c689006824281d163e15176a6f2c3033e8d6310f8a452bc123a929714",
   coverageSha256:
     "0c54987a452088b39eb2f0450738a3cd738a0f0080efd3cfd7cd7c4bd1b00ec3",
   transformationsSha256:
-    "121dd6c2828c17e039a52d6ddab42c9b214977ecd57ce9f5f5a00f0350e1c502",
+    "6d074aa8b617bcd521d62aec91b4ad9124b4610d0f39c5554eec6e1abb48eb01",
   generatedAt: "2026-08-05T00:00:00.000Z",
   counts: Object.freeze({
     paths: 2,
@@ -495,9 +495,12 @@ test("rewrites legacy version references in the documents upload contract", () =
   );
 });
 
-test("publishes only X-API-Key authentication", () => {
+test("publishes X-API-Key and upload-token authentication only", () => {
   const { spec } = prepareOpenApi(makeFixture(), SOURCE_SHA256);
-  assert.deepEqual(Object.keys(spec.components.securitySchemes), ["apiKey"]);
+  assert.deepEqual(Object.keys(spec.components.securitySchemes), [
+    "apiKey",
+    "uploadToken",
+  ]);
   assert.deepEqual(spec.security, [{ apiKey: [] }]);
 });
 
@@ -517,11 +520,11 @@ test("rejects deleting security schemes referenced globally or by operations", (
 
   const operationReference = makeFixture();
   operationReference.paths["/v3/customers"].get.security = [
-    { uploadToken: [] },
+    { serviceToken: [] },
   ];
   assert.throws(
     () => prepareOpenApi(operationReference, SOURCE_SHA256),
-    /uploadToken.*GET \/v3\/customers/i,
+    /serviceToken.*GET \/v3\/customers/i,
   );
 });
 
