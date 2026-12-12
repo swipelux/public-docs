@@ -2,19 +2,19 @@ import { createHash } from "node:crypto";
 import { syntheticExampleChanges } from "./synthetic-examples.mjs";
 
 export const SOURCE_SHA256 =
-  "e7814f5ebf263dc0e1ccbe86a307796db4b909182d5e344e7de9d1484f2fb8eb";
-export const SOURCE_BASENAME = "openapi-v3-9668117.json";
+  "6d88b9cdac0c56defb6b0704140045760b66a5be2a1aa6546de3ce79fc0830fc";
+export const SOURCE_BASENAME = "openapi-v3-05c4122.json";
 export const SOURCE_REPOSITORY = "swipelux/wallet-infrastructure";
-export const SOURCE_COMMIT = "9668117addd3d6a12c1c37ad3650c50061153535";
+export const SOURCE_COMMIT = "05c412201a38e9202354a3177d1b7a280aefcb0c";
 export const SOURCE_ROUTE = "/openapi-v3.json";
 export const EXPECTED_OUTPUT_SHA256 =
-  "45a55ba1f32cc582f9288059c7b36904979a9ccf520e5f50f088efa419bfbf63";
+  "ef10c182fcc08a4657d6737b2e71b765cc7d77a56810b13898ffbe42629f1252";
 export const EXPECTED_COVERAGE_SHA256 =
-  "f9d144f6522729856e26587f1cc7a8eb55e4ce381bc187f64a3cf2f50ea8f2d0";
+  "53e6351313f2eb681bff54337149e50cc4d02ecf5494e82f0009ce35ae3ce304";
 export const EXPECTED_TRANSFORMATIONS_SHA256 =
-  "93daf047ed743991fd2a43a113cf523d4ecbc987b73e355cf5bd92f2426f8433";
+  "11966ed933b9af1354e43e3256afc8439b33d7b6fd385171c512d51ac1515134";
 // Public API preparation timestamp, normalized to UTC whole seconds.
-export const APPROVED_GENERATED_AT = "2026-12-11T07:17:43.000Z";
+export const APPROVED_GENERATED_AT = "2026-12-12T20:02:35.000Z";
 export const HTTP_METHODS = new Set([
   "get",
   "post",
@@ -726,7 +726,8 @@ function collectTypeEnums(value, pointer, enums) {
     if (
       key === "enum" &&
       Array.isArray(value[key]) &&
-      pointer.endsWith("/properties/type")
+      (pointer.endsWith("/properties/type") ||
+        pointer.endsWith("/properties/destinationTypes/items"))
     ) {
       enums.push({ pointer: childPointer, values: value[key] });
     }
@@ -872,6 +873,31 @@ function collectExampleMaps(value, pointer, maps) {
   return maps;
 }
 
+// The upstream destination schema uses USD as a generic example. Only adjust
+// examples on local rails, leaving the accepted inputs and SWIFT unchanged.
+const LOCAL_CURRENCIES = new Map([
+  ["sepa", "EUR"],
+  ["spei", "MXN"],
+  ["pse", "COP"],
+  ["transfers_3_0", "ARS"],
+  ["pix", "BRL"],
+  ["pix_safe", "BRL"],
+]);
+
+function destinationCurrencyExamples(spec) {
+  const path = "/v3/customers/{customerId}/recipients/{recipientId}/destinations";
+  const media = spec.paths[path]?.post?.requestBody?.content?.["application/json"];
+  const pointer = `/paths/${escapePointerSegment(path)}/post/requestBody/content/application~1json/schema/oneOf`;
+  const changes = [];
+  for (const [index, option] of (media?.schema?.oneOf ?? []).entries()) {
+    const currency = LOCAL_CURRENCIES.get(singleStringValue(option.properties?.type));
+    if (currency && option.properties.currency?.example === "USD") {
+      changes.push({ pointer: `${pointer}/${index}/properties/currency/example`, value: currency });
+    }
+  }
+  return changes;
+}
+
 function exampleNameTransformations(spec) {
   const transformations = [];
   for (const section of ["paths", "webhooks"]) {
@@ -920,7 +946,7 @@ function optionalTransformationReason(pointer) {
     return UNION_TITLE_REASON;
   }
   if (
-    /^\/(?:paths|webhooks|components\/schemas)\/.+\/(?:oneOf|anyOf|properties\/type\/enum)$/.test(
+    /^\/(?:paths|webhooks|components\/schemas)\/.+\/(?:oneOf|anyOf|properties\/(?:type|destinationTypes\/items)\/enum)$/.test(
       pointer,
     )
   ) {
@@ -1531,6 +1557,10 @@ export function prepareOpenApi(
   for (const { pointer, from, to } of PLAIN_LANGUAGE_REWRITES) {
     if (pointerState(spec, pointer).value !== from) continue;
     addReplacement(spec, transformations, pointer, to, PLAIN_LANGUAGE_REASON);
+  }
+
+  for (const { pointer, value } of destinationCurrencyExamples(spec)) {
+    addReplacement(spec, transformations, pointer, value, PUBLIC_EXAMPLE_REASON);
   }
 
   for (const { pointer, value } of exampleNameTransformations(spec)) {

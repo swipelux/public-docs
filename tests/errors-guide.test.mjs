@@ -206,3 +206,10 @@ test("guidance can replace a contract description of an additional response fiel
     /share_token_rejected guidance describes unknown extensions: notAField/,
   );
 });
+
+test("generated errors check rejects provider names and internal terms", () => {
+  for (const text of ["Refused by BlindPay.", "Dakota is unavailable.", "Use due_usd_bank.", "See /internal/ops."]) {
+    assert.throws(() => assertNoForbiddenGeneratedTerms(text), /forbidden terms/, text);
+  }
+  assert.doesNotThrow(() => assertNoForbiddenGeneratedTerms("Import the verification from Sumsub."));
+});

@@ -716,6 +716,22 @@ test("labels union options and names examples without reordering them", () => {
   );
 });
 
+test("published destination examples use the payout currency of each local rail", () => {
+  const spec = JSON.parse(readFileSync(join(projectRoot, "openapi.json"), "utf8"));
+  const create = spec.paths["/v3/customers/{customerId}/recipients/{recipientId}/destinations"].post;
+  const options = create.requestBody.content["application/json"].schema.oneOf;
+  const examples = new Map(options.map(({ properties }) => [
+    properties.type.enum[0], properties.currency.example,
+  ]));
+  for (const [type, currency] of Object.entries({
+    sepa: "EUR", spei: "MXN", pse: "COP", transfers_3_0: "ARS",
+    pix: "BRL", pix_safe: "BRL", ach: "USD", swift: "USD",
+  })) {
+    assert.equal(examples.get(type), currency, type);
+  }
+  assert.equal(examples.has("ted"), false);
+});
+
 test("holds back unreleased destination types from unions and type enums", () => {
   const reason =
     "Hold back a destination type that is not yet available to developers.";
@@ -756,6 +772,10 @@ test("holds back unreleased destination types from unions and type enums", () =>
     type: "object",
     properties: {
       type: { type: "string", enum: ["pix", "pix_safe", "ted", "wallet"] },
+      destinationTypes: {
+        type: "array",
+        items: { type: "string", enum: ["pix", "pix_safe", "ted"] },
+      },
     },
   };
 
@@ -778,10 +798,14 @@ test("holds back unreleased destination types from unions and type enums", () =>
     "pix_safe",
     "wallet",
   ]);
+  assert.deepEqual(
+    spec.components.schemas.Destination.properties.destinationTypes.items.enum,
+    ["pix", "pix_safe"],
+  );
   assert.equal(JSON.stringify(spec).includes('"ted"'), false);
   assert.equal(
     transformations.filter((item) => item.reason === reason).length,
-    3,
+    4,
   );
   assert.doesNotThrow(() =>
     compareSourceToPrepared(source, spec, transformations),
