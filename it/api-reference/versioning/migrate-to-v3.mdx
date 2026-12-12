@@ -9,7 +9,7 @@ Migra la tua integrazione dall'API v1 e v2 a v3 in due passaggi:
 - **Parte 1, il concetto.** Leggi prima questa. v3 è un rimodellamento, non una rinominazione: se mappi i vecchi endpoint uno a uno, combatterai contro l'API. Dieci minuti qui ti fanno risparmiare giorni dopo.
 - **Parte 2, l'API.** Mappatura endpoint per endpoint, esempi di richieste, macchine a stati e una check-list di migrazione.
 
-Basato sulla specifica OpenAPI di produzione ([platform.swipelux.com/openapi.json](https://platform.swipelux.com/openapi.json)). v1 e v2 restano attive e non sono ancora deprecate; tutte le nuove funzionalità capability, recipient, task e quoting escono solo su v3. Iscriviti all'evento webhook `api.deprecation` per gli avvisi di dismissione.
+Basato sulla specifica OpenAPI v3 di produzione ([platform.swipelux.com/openapi-v3.json](https://platform.swipelux.com/openapi-v3.json)). Le API v1 e v2 sono deprecate e saranno ritirate il 24 dicembre 2026; tutte le nuove funzionalità capability, recipient, task e quoting escono solo su v3. Iscriviti all'evento webhook `api.deprecation` per gli avvisi di dismissione.
 
 <Info>
   **Contenuti.** Parte 1: 1.1 perché esiste v3, 1.2 modello di oggetti, 1.3 prontezza per capability, 1.4 loop delle task, 1.5 movimentazione di denaro, 1.6 macchine a stati, 1.7 convenzioni, 1.8 percorso d'oro. Parte 2: 2.1 customers, 2.2 capabilities, 2.3 tasks e submissions, 2.4 accounts, 2.5 recipients e destinations, 2.6 quotes e transfers, 2.7 webhooks, 2.8 sandbox, 2.9 endpoint legacy, 2.10 ordine di migrazione, 2.11 check-list dei tranelli.
@@ -227,7 +227,7 @@ flowchart LR
 | `POST /v1/customers`, `POST /v1/customers/business`, `POST /v2/customers` | `POST /v3/customers` (un solo endpoint, `type: individual \| business`) |
 | `GET/PUT/DELETE /v1/customers/{id}`, `/v1/customers/business/{id}`, `/v2/customers/{customerId}` | `GET/PATCH/DELETE /v3/customers/{customerId}` |
 | `GET /v1/customers` (lista) | `GET /v3/customers` (paginazione a cursore, include riepiloghi di capabilities) |
-| `GET /v1/customers/balances` (batch), `GET /v1/customers/{id}/balances` | Nessun endpoint di balances, i balances risiedono negli account: leggi `balances` su `GET /v3/customers/{customerId}/accounts` |
+| `GET /v1/customers/balances` (batch), `GET /v1/customers/{id}/balances` | Nessun endpoint di balances, i balances risiedono negli account wallet issued: `GET /v3/customers/{customerId}/accounts?includeBalances=true` restituisce i `balances` di tutti i wallet di un customer in una sola chiamata, e `GET /v3/customers/{customerId}/accounts/{accountId}` li include sempre. Non esiste una lettura batch a livello di merchant |
 | `POST/GET .../shareholders` (v1 business) | `POST/GET /v3/customers/{customerId}/related-parties` (più `GET/PATCH/DELETE .../related-parties/{relatedPartyId}`) |
 | `POST /v1/customers/business/{id}/kyb` (invio), `GET .../kyb` (stato) | Nessuna chiamata di invio KYB, richiedi una capability (2.2) e rispondi alle sue task (2.3); il verdetto emerge come stato di capability e di task |
 | `POST /v1/customers/{id}/kyc`, `.../kyc/import`, endpoint di token SDK | Sistema di task (2.3); la verifica ospitata appare come `verificationSessions` all'interno delle task |
@@ -314,13 +314,13 @@ Ogni superficie documenti legacy si mappa alla stessa sostituzione: leggi `GET /
 | `GET/POST /v1/customers/business/{id}/documents` (più `PUT/DELETE .../{docId}`) | `GET /v3/.../tasks` più `POST .../tasks/{taskId}/submissions` |
 | `GET/POST .../shareholders/{shareholderId}/documents` (più `GET/PUT/DELETE .../{docId}`) | `GET /v3/.../tasks` più `POST .../tasks/{taskId}/submissions` |
 | `GET/POST/DELETE /v2/.../documents` (più `/{documentId}`) | `GET /v3/.../tasks` più `POST .../tasks/{taskId}/submissions` |
-| `POST /v2/.../documents/upload-token` più `POST /v2/documents/direct-upload` | Carica direttamente con la tua chiave API (sotto), oppure invia uno `storageKey` di direct-upload recente come JSON a `POST /v3/.../documents` entro cinque minuti |
+| `POST /v2/.../documents/upload-token` più `POST /v2/documents/direct-upload` | Stesso flusso su v3: `POST /v3/customers/{customerId}/documents/upload-token`, poi `POST /v3/documents/direct-upload` con quel token, poi invia lo `storageKey` restituito come JSON a `POST /v3/.../documents` entro cinque minuti. Oppure carica direttamente con la tua chiave API (sotto) |
 | `POST /v1/customers/documents/upload`, `POST /v1/document` (intake legacy) | Rimosso, carica direttamente con la tua chiave API (sotto) |
 | `POST /v1/customers/{id}/kyc` più token SDK | Task `verificationSessions` (verifica ospitata); nessuna chiamata diretta "start KYC" |
 
 Attorno a quel loop:
 
-- **Archiviazione file grezzi**: `POST/GET/DELETE /v3/customers/{customerId}/documents` (più `/{documentId}` e `GET .../{documentId}/download`), carica una volta con la tua chiave API, quindi referenzia gli id documento nelle risposte di submission. Questo sostituisce ogni intake upload-token e direct-upload. `POST .../documents` accetta anche un corpo JSON (`storageKey`, `fileName`, `type`) che consuma un riferimento con ambito customer ancora recente da `POST /v2/documents/direct-upload`, così i caricamenti parcheggiati migrano senza reinviare i byte. Ogni risorsa documento v3 include `contentSha256` (`sha256:<hex>`, oppure `null` per i documenti salvati prima che i digest venissero registrati), così puoi rilevare il nuovo caricamento di un file identico byte per byte.
+- **Archiviazione file grezzi**: `POST/GET/DELETE /v3/customers/{customerId}/documents` (più `/{documentId}` e `GET .../{documentId}/download`), carica una volta con la tua chiave API, quindi referenzia gli id documento nelle risposte di submission. Questo sostituisce ogni intake di documenti v1 e v2. Per i file troppo grandi per passare dal tuo backend (fino a 25 MB), genera un token di breve durata con `POST .../documents/upload-token` e invia i byte dal client a `POST /v3/documents/direct-upload`. `POST .../documents` accetta un corpo JSON (`storageKey`, `fileName`, `type`) che consuma il riferimento ancora recente restituito da questo caricamento. Un riferimento da `POST /v2/documents/direct-upload` viene accettato allo stesso modo, così i caricamenti parcheggiati migrano senza reinviare i byte. Ogni risorsa documento v3 include `contentSha256` (`sha256:<hex>`, oppure `null` per i documenti salvati prima che i digest venissero registrati), così puoi rilevare il nuovo caricamento di un file identico byte per byte.
 - **Letture completamente nuove**: `GET /v3/tasks` (inbox a livello di merchant), `GET /v3/transfers/{transferId}/tasks`, `GET .../tasks/{taskId}/history`, `GET .../tasks/{taskId}/submissions` (più `/{submissionId}`).
 
 Submission (illustrativa):
@@ -372,8 +372,8 @@ Creazione, discriminata su `origin` più `type`. I conti bancari issued prendono
 
 - `country` sui conti bancari issued è opzionale (di default per metodo); sui conti bancari **esterni** fornirlo esplicitamente. I conti wallet non portano paese affatto.
 - `settlement.accountId` è richiesto sui conti bancari issued: identifica il conto wallet issued che riceve i fondi liquidati dai depositi sul conto bancario.
-- I conti issued espongono `details` (IBAN o routing più account o address), `routing` versionato (le coordinate di deposito possono ruotare, mostra sempre l'ultima lettura), `fees`, `balances`.
-- Reti: `polygon`, `ethereum`, `base`, `arbitrum`, `optimism`, `bsc`, `avalanche`.
+- I conti issued espongono `details` (IBAN o routing più account o address), `routing` versionato (le coordinate di deposito possono ruotare, mostra sempre l'ultima lettura), `fees` e, per i wallet issued, `balances` (nella lettura del singolo conto, e nella lista quando passi `includeBalances=true`). `balancesUnread: true` significa che non è stato possibile leggere il balance, quindi un `balances` vuoto non significa un wallet vuoto: rileggi più tardi.
+- Reti: `polygon`, `ethereum`, `base`, `arbitrum`, `optimism`, `bsc`, `avalanche`, `solana`, `tron`. I wallet emessi su `tron` supportano solo `USDT`.
 - La barriera della capability si applica solo agli account **issued**: crearne uno contro una capability non pronta fallisce con un errore codificato per capability, richiedi prima la capability (2.2). Gli account esterni non necessitano di capability (né di approvazione del customer); ricevono solo la validazione dello schema della richiesta e delle coordinate bancarie.
 - I conti bancari issued nascono `provisioning` con `details: null`. Interroga il conto o ascolta `account.status_changed` fino a `ready`.
 - `DELETE` archivia, non elimina mai in modo definitivo. Gli account referenziati da transfer in corso restituiscono `409 account_has_active_transfers`. Riprova dopo che quei transfer raggiungono uno stato terminale.
@@ -392,7 +392,7 @@ v2 non aveva il concetto di recipient. Se sei su v2 e paghi terzi, questa è sup
 
 - **Recipient** equivale a chi: `individual` (nome e cognome) o `business` (nome dell'azienda), con `relationship` obbligatorio (`employee`, `contractor`, `vendor`, `subsidiary`, `merchant`, `customer`, `landlord`, `family`, `other`). Recipient e destination sono solo per terze parti. Un payout a se stessi non usa affatto un recipient: mira a uno dei propri account `acc_` del customer come `destinationId` della quote (2.6).
 - **Destination** equivale a dove: tipizzato per metodo, `sepa` (iban, bic opzionale), `ach` o `wire` (routing più account), `swift` (coordinate complete più intermediario opzionale), `spei` (clabe), `pse`, `transfers_3_0` (cbu), e così via, più destination wallet. Ogni destination ha il proprio stato. Ascolta `destination.status_changed`.
-- Le destination fiat richiedono l'`address` completo del recipient (via, città, codice postale, paese) **prima** della creazione. I pezzi mancanti falliscono con `422 recipient_address_required`. Le destination wallet saltano l'indirizzo ma richiedono `ownership` di primo livello (`self_custodied`, o `custodial` con un nome di custode).
+- Le destination fiat richiedono l'`address` completo del recipient (via, città, codice postale, paese) **prima** della creazione. Gli indirizzi degli UAE (`AE`) non hanno codice postale, quindi ometti `postalCode` per questi. I pezzi mancanti falliscono con `422 recipient_address_required`. Le destination wallet saltano l'indirizzo ma richiedono `ownership` di primo livello (`self_custodied`, o `custodial` con un nome di custode).
 - L'accuratezza del nome del beneficiario è importante: le banche riceventi verificano il nome **legale** del conto. Invia nome e cognome legali esatti o il nome dell'azienda, non un soprannome di visualizzazione.
 - Gli schemi dei campi di destination per metodo sono nella specifica OpenAPI.
 
@@ -477,12 +477,12 @@ Il sandbox v3 simula il loop di revisione end-to-end: crea una task, invia contr
 
 ### 2.9 Endpoint legacy senza sostituzione in v3
 
-Questi non hanno sostituzione in v3. La maggior parte rimane invariata su v1 (mantieni le tue chiamate esistenti); due sono ritirati direttamente (vedi Disposizione):
+Questi non hanno sostituzione in v3. Tutti tranne l'ultimo vengono ritirati entro il 24 dicembre 2026, quando termina v1 (vedi Disposizione):
 
 | Endpoint | Disposizione |
 | --- | --- |
-| `GET /v1/merchant-kyb/creation-gate`, `POST /v1/merchant-kyb/{customerId}/submit`, `POST /v1/merchant-kyb/parked-url`, `POST /v1/merchant-kyb/upload-token` | Il tuo onboarding KYB del merchant (non il KYB customer), invariato su v1 |
-| `POST /v1/merchant-wallets/get-or-create` | Helper del wallet di tesoreria del merchant, invariato su v1 |
+| `GET /v1/merchant-kyb/creation-gate`, `POST /v1/merchant-kyb/{customerId}/submit`, `POST /v1/merchant-kyb/parked-url`, `POST /v1/merchant-kyb/upload-token` | L'onboarding della tua azienda (non il KYB customer). Ritirato con v1, completalo nella dashboard |
+| `POST /v1/merchant-wallets/get-or-create` | Helper del wallet di tesoreria del merchant. Ritirato |
 | `GET /v1/meta/accounts/relationships` | Ritirato, l'enum `relationship` del recipient è fisso e documentato in linea (2.5) |
 | `GET /v1/meta/kyb/documents` | Ritirato, le task v3 dichiarano i documenti richiesti per caso tramite `requirements[]` (2.3); non c'è catalogo statico |
 | `GET /statecharts` (più `/{machineId}`, `/{machineId}/svg`, `/explorer`, `/validate`) | Pagine pubbliche di riferimento delle macchine a stati, neutrali rispetto alla versione, invariate |

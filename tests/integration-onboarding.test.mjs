@@ -467,11 +467,15 @@ test("selection and hosted-session guidance names only response fields defined b
     "id",
     "method",
     "accountType",
+    "name",
+    "currencies",
+    "countries",
     "directions",
     "availability",
     "eligibility",
     "institutions",
     "unavailableInstitutions",
+    "banks",
   ];
   assert.equal(new Set(supportedItem.required).size, supportedItem.required.length);
   assert.deepEqual(
