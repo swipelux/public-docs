@@ -185,3 +185,24 @@ test("generated errors content excludes provider names and internal terms", () =
     assert.ok(!normalized.includes(term), term);
   }
 });
+
+test("guidance can replace a contract description of an additional response field", () => {
+  const section = page.slice(
+    page.indexOf("### `share_token_rejected`"),
+    page.indexOf("<a id=", page.indexOf("### `share_token_rejected`")),
+  );
+  assert.ok(
+    section.includes(
+      `- \`rejectionReason\`: ${guidance.share_token_rejected.extensionDescriptions.rejectionReason}`,
+    ),
+  );
+
+  const unknownField = structuredClone(guidance);
+  unknownField.share_token_rejected.extensionDescriptions = {
+    notAField: "Not returned.",
+  };
+  assert.throws(
+    () => buildErrorModels(openapi, unknownField),
+    /share_token_rejected guidance describes unknown extensions: notAField/,
+  );
+});

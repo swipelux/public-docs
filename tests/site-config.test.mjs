@@ -65,6 +65,20 @@ const INTEGRATION_GROUPS = [
     ],
   },
   {
+    group: "Payment methods",
+    pages: [
+      "integration/payment-methods/overview",
+      "integration/payment-methods/usd",
+      "integration/payment-methods/eur",
+      "integration/payment-methods/gbp",
+      "integration/payment-methods/aed",
+      "integration/payment-methods/brl",
+      "integration/payment-methods/aud",
+      "integration/payment-methods/mxn",
+      "integration/payment-methods/ngn",
+    ],
+  },
+  {
     group: "Launch",
     pages: [
       "integration/webhooks",
@@ -272,16 +286,19 @@ const ENGLISH_NAVIGATION = {
 const LOCALIZED_INTEGRATION_GROUPS = INTEGRATION_GROUPS.map((group) => ({
   ...group,
   pages: group.pages.filter(
-    (page) => page !== "integration/errors" && page !== "integration/ai-agents",
+    (page) =>
+      page !== "integration/errors" &&
+      page !== "integration/ai-agents" &&
+      !page.startsWith("integration/payment-methods/"),
   ),
-}));
+})).filter(({ pages }) => pages.length > 0);
 
 const LOCALIZED_KNOWLEDGE_BASE_GROUPS = KNOWLEDGE_BASE_GROUPS.map((group) => ({
   ...group,
   pages: group.pages.filter(
-    (page) => page !== "knowledge-base/compliance/settlement-slas",
+    (page) => !page.startsWith("knowledge-base/compliance/"),
   ),
-}));
+})).filter(({ pages }) => pages.length > 0);
 
 const LOCALIZED_TAB_GROUPS = [
   [HOME_GROUP, ...LOCALIZED_INTEGRATION_GROUPS],
@@ -290,7 +307,7 @@ const LOCALIZED_TAB_GROUPS = [
 ];
 
 const APPROVED_FAVICON_SYMBOL =
-  '<svg xmlns="http://www.w3.org/2000/svg" width="65" height="64" fill="none"><path fill="#F4663E" d="M2.938 34.102a2.97 2.97 0 0 1 0-4.204L18.2 14.655a2.98 2.98 0 0 1 4.21 0l15.262 15.243a2.97 2.97 0 0 1 0 4.204L22.411 49.345a2.98 2.98 0 0 1-4.21 0L2.937 34.102Z"/><path fill="#FA9B51" d="M27.897 44.922a1.486 1.486 0 0 0 0 2.103l2.323 2.32a2.98 2.98 0 0 0 4.21 0l15.262-15.243a2.97 2.97 0 0 0 0-4.204L34.43 14.655a2.98 2.98 0 0 0-4.21 0l-2.323 2.32a1.485 1.485 0 0 0 0 2.103l10.834 10.82a2.97 2.97 0 0 1 0 4.204l-10.834 10.82Z"/><path fill="#FFDA99" d="M39.909 44.923a1.485 1.485 0 0 0 0 2.102l2.323 2.32a2.98 2.98 0 0 0 4.21 0l15.262-15.243a2.97 2.97 0 0 0 0-4.204L46.442 14.655a2.98 2.98 0 0 0-4.21 0l-2.323 2.32a1.485 1.485 0 0 0 0 2.102l10.834 10.82a2.97 2.97 0 0 1 0 4.205l-10.834 10.82Z"/></svg>';
+  '<svg xmlns="http://www.w3.org/2000/svg" width="65" height="64" fill="none"><path fill="#3D3D3D" d="M2.938 34.102a2.97 2.97 0 0 1 0-4.204L18.2 14.655a2.98 2.98 0 0 1 4.21 0l15.262 15.243a2.97 2.97 0 0 1 0 4.204L22.411 49.345a2.98 2.98 0 0 1-4.21 0L2.937 34.102Z"/><path fill="#8B8B8B" d="M27.897 44.922a1.486 1.486 0 0 0 0 2.103l2.323 2.32a2.98 2.98 0 0 0 4.21 0l15.262-15.243a2.97 2.97 0 0 0 0-4.204L34.43 14.655a2.98 2.98 0 0 0-4.21 0l-2.323 2.32a1.485 1.485 0 0 0 0 2.103l10.834 10.82a2.97 2.97 0 0 1 0 4.204l-10.834 10.82Z"/><path fill="#B5B5B5" d="M39.909 44.923a1.485 1.485 0 0 0 0 2.102l2.323 2.32a2.98 2.98 0 0 0 4.21 0l15.262-15.243a2.97 2.97 0 0 0 0-4.204L46.442 14.655a2.98 2.98 0 0 0-4.21 0l-2.323 2.32a1.485 1.485 0 0 0 0 2.102l10.834 10.82a2.97 2.97 0 0 1 0 4.205l-10.834 10.82Z"/></svg>';
 const LIGHT_DOCS_BACKGROUND = "#FFFFFF";
 const PUBLIC_DOCS_COLORS = {
   primary: "#252525",
@@ -651,7 +668,7 @@ test("makes API Reference the sole owner of openapi.json", () => {
 });
 
 test("copies the exact approved redirect pairs without internal metadata", () => {
-  assert.equal(redirectInventory.length, 190);
+  assert.equal(redirectInventory.length, 204);
   assert.deepEqual(
     config.redirects,
     redirectInventory.map(({ source, destination }) => ({
@@ -680,6 +697,9 @@ test("copies the exact approved redirect pairs without internal metadata", () =>
 test("links only to the verified public company, dashboard, support, and legal destinations", () => {
   const approvedDestinations = new Set([
     "https://www.swipelux.com",
+    "https://www.swipelux.com/products/accounts",
+    "https://www.swipelux.com/coverage",
+    "https://www.swipelux.com/blog",
     "https://www.swipelux.app",
     "mailto:support@swipelux.com",
     "https://www.swipelux.com/legal/privacy-policy",
@@ -701,7 +721,11 @@ test("links only to the verified public company, dashboard, support, and legal d
   for (const { navbar, footer } of chrome) {
     assert.deepEqual(
       navbar.links.map(({ href }) => href),
-      ["https://www.swipelux.com", "mailto:support@swipelux.com"],
+      [
+        "https://www.swipelux.com",
+        "https://www.swipelux.com/blog",
+        "mailto:support@swipelux.com",
+      ],
     );
     assert.deepEqual(
       { type: navbar.primary.type, href: navbar.primary.href },
@@ -709,7 +733,7 @@ test("links only to the verified public company, dashboard, support, and legal d
     );
     assert.deepEqual(footer.socials, approvedSocials);
     const footerLinks = footer.links.flatMap(({ items }) => items);
-    assert.equal(footerLinks.length, 6);
+    assert.equal(footerLinks.length, 9);
     for (const { label, href } of [...navbar.links, navbar.primary, ...footerLinks]) {
       assert.ok(approvedDestinations.has(href), `${label} links to ${href}`);
       assert.notEqual(label.trim(), "");
