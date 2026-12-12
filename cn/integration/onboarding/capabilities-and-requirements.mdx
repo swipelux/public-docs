@@ -35,6 +35,8 @@ curl --request GET \
 
 选择在 `directions`、`method` 和 `accountType` 上与您意图匹配的响应条目。仅当 `availability` 为 `available` 或 `beta`,并且 `eligibility.eligible` 为 `true` 时才继续。如果返回了 `institutions`,请只从该响应中的 ID 中做选择。
 
+如需创建银行目的地,请在能力的 `destinationTypes` 中查找其 `type`。例如,`ach_pooled` 列出 `ach`,`pix_pooled` 列出 `pix` 和 `pix_safe`。至少有一个列出该类型的能力必须为 `ready`,否则 [`POST /v3/customers/{customerId}/recipients/{recipientId}/destinations`](/api-reference/recipients/post-v3-customers-by-customer-id-recipients-by-recipient-id-destinations) 会返回 `409 rail_not_ready`。钱包目的地不需要任何能力。空列表表示该能力不会解锁任何银行目的地类型。
+
 每个机构条目都包含 `logoUrl` 和 `isDefault` 标志。使用 `logoUrl` 在银行选择界面中显示银行的徽标；当其为 `null` 时，请显示您自己的通用银行图标。`isDefault` 仅适用于该客户和该能力，而非全局适用于该机构。[`GET /v3/institutions`](/api-reference/institutions/get-v3-institutions) 返回同样可为空的 `logoUrl`。机构 ID 是不透明的，因此请在不修改代码的情况下处理新的 ID。
 
 ```json Institution entry
@@ -55,7 +57,7 @@ curl --request GET \
 }
 ```
 
-对于每个具名能力，每个机构条目还会列出 `currencies`。每一项给出发行账户可以接收的币种 `code`，以及您在[开立该账户](/cn/integration/issue-bank-account#choose-the-bank)时需要发送的 `institution`。`ach_named`、`wire_named` 和 `rtp_named` 列出 USD。`sepa_named` 列出 EUR，`faster_payments_named` 列出 GBP，`ipp_named` 列出 AED。`swift_named` 列出该银行发行 SWIFT 账户的所有币种。某个币种可能指向与条目本身不同的机构。例如，`lead_bank` 的非 USD SWIFT 币种指向 `bmo`。共享能力不包含 `currencies`。
+在专属能力上,`institutions[].currencies` 列出币种 `code`,以及您[开立账户](/cn/integration/issue-bank-account#choose-the-bank)时需要发送的 `institution`。机构可能因币种而异。例如,`lead_bank` 的非 USD SWIFT 币种指向 `bmo`。空列表表示这家银行不会在此变体上开立单独的账户。共享能力在 `institutions` 上不包含此字段。
 
 对于 `swift_named`，由银行决定每个客户可以开立其中哪些币种。若账户币种不在银行向该客户提供的范围内，账户最终会变为 `rejected`，并带有 `statusReason.code: currency_unavailable`。
 
@@ -103,6 +105,48 @@ curl --request GET \
 
 请在无需修改代码的情况下处理未知代码，因为 Swipelux 可能会新增代码。同一家银行绝不会同时出现在 `institutions` 和 `unavailableInstitutions` 中。`unavailableInstitutions` 始终存在，在共享账户条目和非银行条目上为 `[]`。不在这两个列表中的银行，是因与此客户无关的原因被排除。在能力申请中指定不可用的银行仍会返回 [`422 capability_institutions_unsupported`](/integration/errors#capability-institutions-unsupported)。
 
+### 查看可在哪里开立账户 {#check-where-an-account-can-open}
+
+读取 `banks` 以了解此客户可以在哪里开立账户。在专属能力上,它包含 `institutions` 和 `unavailableInstitutions` 中的银行,以及客户在其中拥有该变体申请的银行。共用账户类型也可能列出银行。仅处理出金的银行具有 `accountOpening: "none"` 和空的 `currencies` 列表。如果 `banks` 列表为空,则没有可供选择开户的银行。每家银行都包含 `id`、`name`、`bic`、`logoUrl` 以及客户在该银行的状态。
+
+```json Bank entry
+{
+  "banks": [
+    {
+      "id": "jpmorgan",
+      "name": "JPMorgan Chase",
+      "bic": "CHASUS33",
+      "logoUrl": null,
+      "status": "approved",
+      "applicationId": "apl_000000000000000005",
+      "accountOpening": "now",
+      "currencies": [
+        { "code": "USD", "institution": "jpmorgan" }
+      ]
+    }
+  ]
+}
+```
+
+`status` 为以下值之一：
+
+- `approved`：该银行的一个就绪申请涵盖此变体。
+- `pending`：该银行的一个申请已请求此变体，但银行尚未批准。
+- `refused`：银行拒绝了该客户。
+- `not_requested`：该银行没有申请请求此变体。能力申请可以选择这家银行。
+- `not_offered`：银行不接受此客户使用此变体。
+
+`applicationId` 指明决定 `status` 的申请，或为 `null`。`accountOpening` 告诉您指定这家银行的[发行账户请求](/cn/integration/issue-bank-account#choose-the-bank)当前会产生什么结果：
+
+- `now`：请求被接受，账户被发行。
+- `after_approval`：请求在 `allowPending: true` 下被接受，并等待银行批准。
+- `application`：请先申请能力，并在 `institutions` 中包含这家银行。
+- `none`：这家银行当前不接受任何账户请求。
+
+对于 `now` 和 `after_approval`，`currencies` 仅列出请求会被接受的币种。因此，客户在这家银行已持有账户的币种不会列出。其他情况下，它列出该银行开立此变体的所有币种。每一项都指明需要发送的 `institution`，与 `institutions[].currencies` 相同。
+
+请仅根据 `accountOpening` 决定是否在某家银行提供开户。`institutions` 回答的是另一个问题：新的能力申请可以提交到哪里。它可能只列出一家默认银行，而另一家银行已经批准了该客户。
+
 ### 共享账户 vs 专属账户 {#pooled-vs-named-account-types}
 
 银行类能力有两种变体,通过 `accountType` 字段以及能力 ID 后缀(例如 `ach_pooled`、`wire_named`)标识:
@@ -130,6 +174,8 @@ curl --request POST \
 ```
 
 仅当您需要从受支持能力响应返回的 ID 中做出选择时,才显式传入 `institutions` 数组。
+
+如需在同一能力下也提供转账服务的银行(例如 `spei_pooled` 上的 NVIO Pagos)申请发行账户的访问权限,请在 `institutions` 旁添加 `"operation": "issued_account"`。如果请求包含 `operation` 但没有 `institutions`,或指定了不为此能力开立账户的银行,则会返回 `400 validation_error`。
 
 将 `data.status` 保存为 `CAPABILITY_STATUS`,`data.accountProvisioning` 保存为 `ACCOUNT_PROVISIONING_STATUS`,`data.openTaskIds` 保存为 `OPEN_TASK_IDS`,并将每个 `data.applications[].id` 保存到 `APPLICATION_IDS`。
 
@@ -349,7 +395,7 @@ curl --request GET \
 | --- | --- | --- |
 | `409` | `verification_already_started` | 该客户在 Swipelux 已有进行中或已完成的核验，或已有导入正在进行，例如客户打开了托管链接。请勿重试。请通过现有会话继续。 |
 | `409` | `verification_session_not_allowed` | 该任务或会话不符合导入条件。请勿重试。请读取任务并使用其提供的方式。 |
-| `422` | `share_token_rejected` | 身份核验服务商拒绝了该令牌，例如令牌已过期、已被使用或是为其他接收方签发的。请为 Swipelux 生成新令牌，并使用新的 `Idempotency-Key` 重试。 |
+| `422` | `share_token_rejected` | 身份核验服务商拒绝了该令牌。请读取 `rejectionReason`，并在 [`share_token_rejected`](/integration/errors#share-token-rejected) 中查看原因和下一步操作。发送任何新请求时，请使用新的 `Idempotency-Key`。 |
 | `503` | `kyc_provider_unavailable` | 当为 `retryable: true` 时，Swipelux 尚未发送令牌。请稍后重试。当为 `retryable: false` 时，导入可能已经发生但无法确认。请勿重新发送令牌。请通过该会话的托管链接继续。 |
 
 ### 上传文件 {#upload-documents}
@@ -369,6 +415,12 @@ curl --request POST \
 在提交引用它的答案之前,将返回的 `data.id` 保存为 `DOCUMENT_ID`。
 
 每个 v3 文件资源都包含 `contentSha256`，即已存储文件的 SHA-256 摘要，格式为 `sha256:` 后跟小写十六进制摘要。摘要相同的两个文件在字节上完全相同。如需检查某个文件是否已由客户上传过（例如审核人员要求替换的文件），请在上传前计算其 SHA-256，并与上一次提交的回答在 `documentIds` 中引用的文件上的 `contentSha256` 进行比较。对于在 Swipelux 记录摘要之前存储的文件，该字段为 `null`。
+
+文件回答必须至少包含一个尚未针对该请求被退回的文件。当回答中的每个文件都已在之前的审核中被退回时，Swipelux 会以 `documents_already_returned` 拒绝该回答。您可以将之前的文件与新文件一起重新发送。如果某个文件被误退回，请重新上传以获取新的文件 ID。审核人员仍会看到之前的决定。
+
+部分文件请求会限制文件大小。`request.constraints.maxSizeBytes` 限制每个文件的大小。`request.constraints.maxTotalSizeBytes` 限制一个回答中所有文件的总大小。当文件总大小超出该限制时,Swipelux 会以 `400 validation_error` 拒绝该回答,并附带指向该回答 `documentIds` 的指针。请减小文件大小,并包含文件所需的每一面。
+
+上传驾驶证前,请检查其签发国家。如果请求包含 `request.constraints.driversLicenseIssuingCountries`,请使用在所列国家之一签发的驾驶证,并在 `documentMetadata` 中以 `issuingCountry` 发送其两位字母国家代码。如果该驾驶证不符合要求,请选择其他可接受的文件类型。
 
 如需之后取回已存储的文件,请调用 [`GET /v3/customers/{customerId}/documents/{documentId}/download`](/api-reference/documents/get-v3-customers-by-customer-id-documents-by-document-id-download)。Swipelux 会返回一个 `url`,该 `url` 以附件形式下载文件,并在一小时后过期。已归档的文件会返回 `404`。
 
@@ -400,9 +452,11 @@ JSON
 
 请从最新的任务中获取每个要求 ID 和答案类型。如果 API 报告任务已发生变化,请重新拉取该任务,并基于新的版本重新构建提交内容。
 
+如需向 Swipelux 审核人员提供背景信息(例如某份文件为何与请求不完全一致),请添加一个可选的顶层 `note`,最多 1000 个字符。Swipelux 会去除首尾空白,并将空白备注视为未提供。包含 Swipelux 表单链接的备注会返回 `400`。只有 Swipelux 审核人员会阅读该备注。读取提交或任务时不会返回该备注,Webhook 中也不包含它。
+
 #### 使用 `allowPartial` 保留有效回答 {#keep-valid-answers-with-allowpartial}
 
-默认情况下，一个被拒绝的回答会使整个请求失败，Swipelux 不会保存任何内容。响应为 `400 validation_error`、`400 invalid_document_reference` 或 `409 absence_conflicts_with_profile`。如果您希望 Swipelux 保存有效的回答，只拒绝无效的回答，请添加 `"allowPartial": true`：
+默认情况下，一个被拒绝的回答会使整个请求失败，Swipelux 不会保存任何内容。响应为 `400 validation_error`、`400 invalid_document_reference`, `400 documents_already_returned` 或 `409 absence_conflicts_with_profile`。如果您希望 Swipelux 保存有效的回答，只拒绝无效的回答，请添加 `"allowPartial": true`：
 
 ```json Partial submission request
 {
@@ -438,6 +492,7 @@ Swipelux 会返回 `201`，`data` 中是已保存的提交，只包含保留的�
 | `invalid` | 回答不符合请求的结构、格式或约束，或者客户资料不接受该值。 |
 | `absence_conflicts_with_profile` | 对资料中已有的值发送了缺失说明。 |
 | `invalid_document_reference` | 引用的文件不能用于此客户和此请求。 |
+| `documents_already_returned` | 文件回答中的每个文件都已针对此请求被退回。请发送新文件，可单独发送，也可与之前的文件一起发送。 |
 | `depends_on_refused_answer` | 该回答本身有效，但需要与一个被拒绝的回答一起判断。条件回答和控制它的回答会一起保留或一起拒绝。 |
 
 今后还可能新增代码。请将未知代码视为 `invalid`。`message` 从不重复提交的值。
@@ -463,6 +518,8 @@ curl --request POST \
 ```
 
 Swipelux 会返回 `200`，`data` 中是该提交。其 `outcome` 变为 `withdrawn`，其回答回到 `action_required` 且不带 `reviewFeedback`，下一次提交会开始新的 `remediationRound`。已被接受的要求和客户资料保持不变。Swipelux 根据资料或已存档文件填写的回答仍处于审核中。您可以根据需要多次撤回。请重新读取任务，然后提交更正后的回答。
+
+有些任务只请求某家银行的申请中缺少的信息。如果该银行此后已收到这份申请,撤回会关闭该任务,而不是退回回答。任务会变为 `canceled`,如果其中包含已接受的回答则变为 `satisfied`,此时新的提交会返回 `409 task_changed`,并附带任务的 `currentStatus`。
 
 在以下情况下，Swipelux 会拒绝撤回：
 
@@ -496,6 +553,20 @@ Swipelux 会返回 `200`，`data` 中是该提交。其 `outcome` 变为 `withdr
 - 你也可以通过携带其 `relatedPartyId` 的 `resource_reference` 答案显式引用一个符合条件的相关方。
 - 该要求在被满足后仍会列在当前任务中。当没有其他未完成的义务时,任务会变为 `satisfied`。
 - 归档最后一个符合条件的相关方,或移除使其符合条件的信息,会重新开启该要求,即使任务已经是 `satisfied`。
+
+部分银行还要求提供一名董事。当客户的任何相关方都不具有 `director` 或 `control_person` 角色时,企业信息采集任务会包含第二个键为 `director` 的 `resource_reference` 要求:
+
+```json Director requirement
+{
+  "type": "resource_reference",
+  "prompt": "Add or select a director, or another person who manages the business.",
+  "required": true,
+  "resourceType": "related_party",
+  "qualification": "control_person"
+}
+```
+
+具有任一角色的 `person` 相关方即可满足该要求,其规则与受益所有人要求相同。对于这些银行,未声明持股比例的受益所有人会在其自己的任务中收到一个针对 `/ownership` 的 `profile` 要求。请用其持股比例回答。
 
 ## 在能力就绪时继续 {#continue-when-the-capability-is-ready}
 

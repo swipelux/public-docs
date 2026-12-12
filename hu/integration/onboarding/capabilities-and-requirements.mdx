@@ -35,6 +35,8 @@ curl --request GET \
 
 Válasszon egy válaszelemet, amely megfelel a szándékolt `directions`, `method` és `accountType` értékeknek. Csak akkor folytassa, ha az `availability` értéke `available` vagy `beta`, és az `eligibility.eligible` értéke `true`. Ha `institutions` értéket ad vissza, csak abból a válaszból válasszon azonosítót.
 
+Banki célpont létrehozásához keresse meg a `type` értékét egy képesség `destinationTypes` listájában. Például az `ach_pooled` az `ach` értéket, a `pix_pooled` pedig a `pix` és a `pix_safe` értéket sorolja fel. Legalább egy, a típust felsoroló képességnek `ready` állapotúnak kell lennie, különben a [`POST /v3/customers/{customerId}/recipients/{recipientId}/destinations`](/api-reference/recipients/post-v3-customers-by-customer-id-recipients-by-recipient-id-destinations) `409 rail_not_ready` választ ad. A tárca célpontokhoz nem kell képesség. Az üres lista azt jelenti, hogy a képesség egyetlen banki célponttípust sem tesz elérhetővé.
+
 Minden intézménybejegyzés tartalmaz egy `logoUrl` mezőt és egy `isDefault` jelzőt. A `logoUrl` segítségével jelenítse meg a bank logóját a bankválasztó felületen, és ha értéke `null`, jelenítse meg saját általános bankikonját. Az `isDefault` csak erre az ügyfélre és képességre vonatkozik, nem globálisan az intézményre. A [`GET /v3/institutions`](/api-reference/institutions/get-v3-institutions) ugyanezt a nullázható `logoUrl` mezőt adja vissza. Az intézményazonosítók átlátszatlanok, ezért kezelje az új azonosítókat kódmódosítás nélkül.
 
 ```json Institution entry
@@ -55,7 +57,7 @@ Minden intézménybejegyzés tartalmaz egy `logoUrl` mezőt és egy `isDefault` 
 }
 ```
 
-Minden dedikált képességnél minden intézménybejegyzés a `currencies` mezőt is felsorolja. Minden elem megad egy deviza `code` értéket, amelyet egy kibocsátott számla fogadhat, valamint azt az `institution` értéket, amelyet [a számla megnyitásakor](/hu/integration/issue-bank-account#choose-the-bank) el kell küldenie. Az `ach_named`, `wire_named` és `rtp_named` az USD-t sorolja fel. A `sepa_named` az EUR-t, a `faster_payments_named` a GBP-t, az `ipp_named` pedig az AED-t sorolja fel. A `swift_named` minden olyan devizát felsorol, amelyben a bank SWIFT-számlákat bocsát ki. Egy deviza a bejegyzéstől eltérő intézményt is megnevezhet. Például a `lead_bank` nem USD SWIFT-devizái a `bmo` intézményt nevezik meg. A közös képességek kihagyják a `currencies` mezőt.
+Dedikált képességeknél az `institutions[].currencies` felsorolja a deviza `code` értékét és azt az `institution` értéket, amelyet [számla megnyitásakor](/hu/integration/issue-bank-account#choose-the-bank) el kell küldenie. Az intézmény devizánként eltérhet. Például a `lead_bank` nem USD SWIFT-devizái `bmo`-t neveznek meg. Az üres lista azt jelenti, hogy ez a bank ennél a változatnál nem nyit külön számlát. A közös képességek kihagyják ezt a mezőt az `institutions` elemeiből.
 
 A `swift_named` esetében a bank dönti el, hogy ezek közül a devizák közül melyikeket nyithatják meg az egyes ügyfelek. Az a számla, amelynek devizáját a bank nem kínálja ennek az ügyfélnek, `rejected` állapotba kerül `statusReason.code: currency_unavailable` értékkel.
 
@@ -103,6 +105,48 @@ Jelenlegi okkódok:
 
 Úgy kezelje az ismeretlen kódokat, hogy ne kelljen módosítania a kódját, mert a Swipelux új kódokat adhat hozzá. Egy bank soha nem szerepel egyszerre az `institutions` és az `unavailableInstitutions` listában. Az `unavailableInstitutions` mindig jelen van, és értéke `[]` a közös és a nem banki bejegyzéseknél. Az a bank, amely egyik listában sem szerepel, ettől az ügyféltől független okból maradt ki. Ha egy képességkérésben nem elérhető bankot nevez meg, a válasz továbbra is [`422 capability_institutions_unsupported`](/integration/errors#capability-institutions-unsupported).
 
+### Annak ellenőrzése, hol nyitható számla {#check-where-an-account-can-open}
+
+Olvassa ki a `banks` mezőt, hogy megtudja, hol nyithat számlát ez az ügyfél. Dedikált képességeknél tartalmazza az `institutions` és az `unavailableInstitutions` bankjait, valamint azokat a bankokat, ahol az ügyfélnek alkalmazása van ehhez a változathoz. A gyűjtőszámlás változatok is felsorolhatnak bankokat. Az a bank, amely csak kifizetéseket kezel, `accountOpening: "none"` értékkel és üres `currencies` listával rendelkezik. Üres `banks` lista esetén nincs választható bank a számlanyitáshoz. Minden bank tartalmazza az `id`, `name`, `bic` és `logoUrl` mezőt, valamint az ügyfél helyzetét az adott banknál.
+
+```json Bank entry
+{
+  "banks": [
+    {
+      "id": "jpmorgan",
+      "name": "JPMorgan Chase",
+      "bic": "CHASUS33",
+      "logoUrl": null,
+      "status": "approved",
+      "applicationId": "apl_000000000000000005",
+      "accountOpening": "now",
+      "currencies": [
+        { "code": "USD", "institution": "jpmorgan" }
+      ]
+    }
+  ]
+}
+```
+
+A `status` értéke a következők egyike:
+
+- `approved`: a banknál lévő kész alkalmazás lefedi ezt a változatot.
+- `pending`: a banknál lévő alkalmazás kérte, de a bank még nem hagyta jóvá.
+- `refused`: a bank elutasította az ügyfelet.
+- `not_requested`: a banknál egyetlen alkalmazás sem kéri. Egy képességkérés kiválaszthatja ezt a bankot.
+- `not_offered`: a bank ehhez a változathoz nem fogadja el ezt az ügyfelet.
+
+Az `applicationId` azt az alkalmazást nevezi meg, amely a `status` értékét meghatározza, vagy `null`. Az `accountOpening` megmondja, mit tesz most egy olyan [kibocsátott számlára vonatkozó kérés](/hu/integration/issue-bank-account#choose-the-bank), amely ezt a bankot nevezi meg:
+
+- `now`: a kérést elfogadják, és a számlát kibocsátják.
+- `after_approval`: a kérést `allowPending: true` értékkel elfogadják, és a bank jóváhagyására vár.
+- `application`: először kérje a képességet úgy, hogy ez a bank szerepel az `institutions` listában.
+- `none`: ennél a banknál most nem fogadnak el számlakérést.
+
+`now` és `after_approval` esetén a `currencies` csak azokat a devizákat sorolja fel, amelyekben kérés elfogadható. Ezért kimarad az a deviza, amelyben az ügyfélnek már van számlája ennél a banknál. Egyébként minden olyan devizát felsorol, amelyben a bank ezt a változatot megnyitja. Minden elem megnevezi az elküldendő `institution` értéket, ahogy az `institutions[].currencies` is.
+
+Kizárólag az `accountOpening` alapján döntse el, hogy felkínálja-e a számlanyitást egy banknál. Az `institutions` egy másik kérdésre felel: hová mehet egy új képességkérés. Felsorolhat egyetlen alapértelmezett bankot akkor is, ha egy másik bank már jóváhagyta az ügyfelet.
+
 ### Közös és dedikált számlatípusok {#pooled-vs-named-account-types}
 
 A banki képességek két változatban léteznek, amelyeket az `accountType` mező és a képességazonosító utótagja kódol (például `ach_pooled`, `wire_named`):
@@ -130,6 +174,8 @@ curl --request POST \
 ```
 
 Csak akkor használjon explicit `institutions` tömböt, ha a támogatott képesség válasza által visszaadott azonosítókból kell választania.
+
+Ha olyan banknál kér hozzáférést kibocsátott számlához, amely ugyanazon a képességen átutalásokat is kiszolgál, például a NVIO Pagos a `spei_pooled` képességen, adja hozzá a `"operation": "issued_account"` értéket az `institutions` mellé. Az `operation` mezőt tartalmazó, de `institutions` nélküli kérés, vagy egy olyan bankot megadó kérés, amely ehhez a képességhez nem nyit számlát, `400 validation_error` választ ad.
 
 Tárolja a `data.status` értéket `CAPABILITY_STATUS`-ként, a `data.accountProvisioning` értéket `ACCOUNT_PROVISIONING_STATUS`-ként, a `data.openTaskIds` értéket `OPEN_TASK_IDS`-ként, és minden `data.applications[].id` értéket az `APPLICATION_IDS` alatt.
 
@@ -349,7 +395,7 @@ Az importálás csak a `coveredRequirementIds` mezőben felsorolt követelménye
 | --- | --- | --- |
 | `409` | `verification_already_started` | Az ügyfélnek már van folyamatban lévő vagy befejezett ellenőrzése a Swipelux-nál, vagy már fut egy importálás, például mert az ügyfél megnyitott egy hosztolt linket. Ne próbálkozzon újra. Folytassa a meglévő munkamenettel. |
 | `409` | `verification_session_not_allowed` | A feladat vagy a munkamenet nem jogosult az importálásra. Ne próbálkozzon újra. Olvassa be a feladatot, és használja az általa felkínált módszereket. |
-| `422` | `share_token_rejected` | A személyazonosság-ellenőrző szolgáltató elutasította a tokent, például mert lejárt, már felhasználták, vagy más címzett számára állították ki. Hozzon létre új tokent a Swipelux számára, és próbálkozzon újra egy új `Idempotency-Key` értékkel. |
+| `422` | `share_token_rejected` | A személyazonosság-ellenőrző szolgáltató elutasította a tokent. Az okot és a következő lépést a `rejectionReason` mezőből olvassa ki a(z) [`share_token_rejected`](/integration/errors#share-token-rejected) leírás alapján. Minden új kérést új `Idempotency-Key` értékkel küldjön. |
 | `503` | `kyc_provider_unavailable` | `retryable: true` esetén a Swipelux még nem küldte el a tokent. Várjon egy kicsit, majd próbálkozzon újra. `retryable: false` esetén az importálás megtörténhetett, de nem sikerült megerősíteni. Ne küldje el újra a tokent. Folytassa a munkamenet hosztolt linkjén keresztül. |
 
 ### Dokumentumok feltöltése {#upload-documents}
@@ -369,6 +415,12 @@ curl --request POST \
 Tárolja a visszakapott `data.id` értéket `DOCUMENT_ID`-ként, mielőtt beküldi a rá hivatkozó választ.
 
 Minden v3 dokumentumerőforrás tartalmazza a `contentSha256` mezőt, a tárolt fájl SHA-256 kivonatát `sha256:` előtaggal és kisbetűs hexadecimális kivonattal. Két azonos kivonatú dokumentum bájtra azonos. Annak ellenőrzéséhez, hogy egy fájlt az ügyfél már feltöltött-e, például egy fájlt, amelynek cseréjét egy felülvizsgáló kérte, számítsa ki a SHA-256 kivonatát feltöltés előtt, és hasonlítsa össze azoknak a dokumentumoknak a `contentSha256` értékével, amelyekre a korábbi beküldés válaszai a `documentIds` mezőben hivatkoznak. A mező értéke `null` azoknál a dokumentumoknál, amelyeket a Swipelux a kivonatok rögzítése előtt tárolt.
+
+Egy dokumentumválasznak tartalmaznia kell legalább egy olyan fájlt, amelyet az adott kéréshez még nem küldtek vissza. Ha a válaszban szereplő minden fájlt egy korábbi felülvizsgálat során visszaküldtek, a Swipelux a választ `documents_already_returned` kóddal utasítja el. A korábbi fájlokat egy új fájllal együtt újra elküldheti. Ha egy fájlt tévedésből küldtek vissza, töltse fel újra, hogy új dokumentumazonosítót kapjon. A felülvizsgáló továbbra is látja a korábbi döntést.
+
+Egyes dokumentumkérések korlátozzák a fájlméretet. A `request.constraints.maxSizeBytes` minden fájlt korlátoz. A `request.constraints.maxTotalSizeBytes` egy válasz összes fájljának együttes méretét korlátozza. Ha a fájlok együtt túllépik ezt, a Swipelux `400 validation_error` hibával és az adott válasz `documentIds` mezőjére mutató hivatkozással utasítja el a választ. Csökkentse a fájlméreteket, és mellékelje a dokumentum minden szükséges oldalát.
+
+Vezetői engedély feltöltése előtt ellenőrizze a kibocsátó országot. Ha a kérés tartalmazza a `request.constraints.driversLicenseIssuingCountries` mezőt, használjon a felsorolt országok egyikében kiállított engedélyt, és küldje el annak kétbetűs országkódját `issuingCountry` értékként a `documentMetadata` mezőben. Ha az engedély nem felel meg, válasszon másik elfogadott dokumentumtípust.
 
 Egy tárolt fájl későbbi lekéréséhez hívja meg a [`GET /v3/customers/{customerId}/documents/{documentId}/download`](/api-reference/documents/get-v3-customers-by-customer-id-documents-by-document-id-download) műveletet. A Swipelux egy `url`-t ad vissza, amely a fájlt mellékletként tölti le, és egy óra után lejár. Az archivált dokumentumok `404`-et adnak vissza.
 
@@ -400,9 +452,11 @@ JSON
 
 Vegyen minden követelményazonosítót és válaszreprezentációt a legfrissebb feladatból. Ha az API jelzi, hogy a feladat megváltozott, olvassa be újra és állítsa össze a beküldést az új revízió alapján.
 
+Ha kontextust szeretne adni a Swipelux felülvizsgálójának, például hogy egy dokumentum miért nem egyezik pontosan a kéréssel, adjon hozzá egy legfeljebb 1000 karakteres, opcionális, legfelső szintű `note` mezőt. A Swipelux eltávolítja a kezdő és záró szóközöket, és az üres megjegyzést hiányzónak tekinti. Az a megjegyzés, amely Swipelux-űrlapra mutató hivatkozást tartalmaz, `400` választ ad. A megjegyzést csak a Swipelux felülvizsgálói olvassák. A beküldés vagy a feladat lekérdezése nem adja vissza, és a webhookok sem tartalmazzák.
+
 #### Érvényes válaszok megtartása az `allowPartial` segítségével {#keep-valid-answers-with-allowpartial}
 
-Alapértelmezés szerint egyetlen elutasított válasz a teljes kérést meghiúsítja, és a Swipelux semmit sem tárol. A válasz `400 validation_error`, `400 invalid_document_reference` vagy `409 absence_conflicts_with_profile`. Adja hozzá az `"allowPartial": true` értéket, ha azt szeretné, hogy a Swipelux tárolja az érvényes válaszokat, és csak az érvényteleneket utasítsa el:
+Alapértelmezés szerint egyetlen elutasított válasz a teljes kérést meghiúsítja, és a Swipelux semmit sem tárol. A válasz `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` vagy `409 absence_conflicts_with_profile`. Adja hozzá az `"allowPartial": true` értéket, ha azt szeretné, hogy a Swipelux tárolja az érvényes válaszokat, és csak az érvényteleneket utasítsa el:
 
 ```json Partial submission request
 {
@@ -438,6 +492,7 @@ Minden elutasított válasz az alábbi kódok egyikét kapja:
 | `invalid` | A válasz nem felel meg a kérés alakjának, formátumának vagy korlátozásainak, vagy az ügyfélprofil nem fogadja el az értéket. |
 | `absence_conflicts_with_profile` | Hiány lett beküldve egy olyan értékre, amelyet a profil tartalmaz. |
 | `invalid_document_reference` | Egy hivatkozott dokumentum nem használható ehhez az ügyfélhez és kéréshez. |
+| `documents_already_returned` | A dokumentumválaszban szereplő minden fájlt már visszaküldtek ehhez a kéréshez. Küldjön új fájlt, önmagában vagy a korábbiakkal együtt. |
 | `depends_on_refused_answer` | A válasz önmagában érvényes, de egy elutasított válasszal együtt kerül elbírálásra. Egy feltételes válasz és az azt vezérlő válasz együtt marad meg vagy együtt kerül elutasításra. |
 
 További kódok is megjelenhetnek. Az ismeretlen kódot kezelje `invalid` értékként. A `message` soha nem ismétli meg a beküldött értéket.
@@ -463,6 +518,8 @@ curl --request POST \
 ```
 
 A Swipelux `200` választ ad a beküldéssel a `data` mezőben. Az `outcome` értéke `withdrawn` lesz, a válaszai `reviewFeedback` nélkül visszakerülnek `action_required` állapotba, és a következő beküldés új `remediationRound` kört indít. A már elfogadott követelmények és az ügyfélprofil nem változnak. Azok a válaszok, amelyeket a Swipelux a profilból vagy nyilvántartott fájlokból töltött ki, felülvizsgálat alatt maradnak. Annyiszor vonhat vissza, ahányszor szükséges. Olvassa be újra a feladatot, majd küldje be a javított válaszokat.
+
+Egyes feladatok csak olyan adatokat kérnek, amelyek egy bank alkalmazásából hiányoztak. Ha a bank azóta megkapta ezt az alkalmazást, a visszavonás lezárja a feladatot ahelyett, hogy visszaadná a válaszokat. A feladat `canceled` lesz, vagy `satisfied`, ha elfogadott választ tartalmaz, és egy új beküldés `409 task_changed` választ ad a feladat `currentStatus` értékével.
 
 A Swipelux ezekben az esetekben utasítja el a visszavonást:
 
@@ -496,6 +553,20 @@ A követelmény az aktuális kapcsolt fél listából származik, így általáb
 - Hivatkozhat egy megfelelő félre explicit módon is egy `resource_reference` válasszal, amely tartalmazza annak `relatedPartyId` értékét.
 - A követelmény a teljesítése után is listázva marad az aktuális feladatban. Amikor más nyitott kötelezettség nem marad, a feladat `satisfied` státuszba kerül.
 - Az utolsó megfelelő fél archiválása, vagy az őt minősítő tények eltávolítása újranyitja a követelményt, még azután is, hogy a feladat `satisfied` lett.
+
+Egyes bankok igazgatót is megkövetelnek. Ha az ügyfél egyetlen kapcsolt fele sem rendelkezik `director` vagy `control_person` szereppel, az üzleti adatfelvételi feladat egy második, `director` kulcsú `resource_reference` követelményt tartalmaz:
+
+```json Director requirement
+{
+  "type": "resource_reference",
+  "prompt": "Add or select a director, or another person who manages the business.",
+  "required": true,
+  "resourceType": "related_party",
+  "qualification": "control_person"
+}
+```
+
+Bármelyik szereppel rendelkező `person` kapcsolt fél teljesíti, és ugyanazok a szabályok vonatkoznak rá, mint a haszonhúzói követelményre. Ezeknél a bankoknál a százalék nélkül bejelentett haszonhúzó a saját feladatában `profile` követelményt kap a `/ownership` mezőre. Erre a tulajdonlási százalékával válaszoljon.
 
 ## Folytatás, amikor a képesség kész {#continue-when-the-capability-is-ready}
 

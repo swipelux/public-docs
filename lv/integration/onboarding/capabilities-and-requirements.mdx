@@ -35,6 +35,8 @@ curl --request GET \
 
 Izvēlieties atbildes ierakstu, kas atbilst paredzētajiem `directions`, `method` un `accountType`. Turpiniet tikai tad, kad `availability` ir `available` vai `beta` un `eligibility.eligible` ir `true`. Ja tiek atgrieztas `institutions`, izvēlieties tikai ID no šīs atbildes.
 
+Lai izveidotu bankas galamērķi, atrodiet tā `type` iespējas `destinationTypes`. Piemēram, `ach_pooled` uzskaita `ach`, un `pix_pooled` uzskaita `pix` un `pix_safe`. Vismaz vienai iespējai, kas uzskaita šo veidu, jābūt `ready`, citādi [`POST /v3/customers/{customerId}/recipients/{recipientId}/destinations`](/api-reference/recipients/post-v3-customers-by-customer-id-recipients-by-recipient-id-destinations) atgriež `409 rail_not_ready`. Maka galamērķiem iespēja nav nepieciešama. Tukšs saraksts nozīmē, ka iespēja neatbloķē nevienu bankas galamērķa veidu.
+
 Katrs iestādes ieraksts ietver `logoUrl` un karodziņu `isDefault`. Izmantojiet `logoUrl`, lai parādītu bankas logotipu bankas izvēles saskarnē, un attēlojiet savu vispārīgo bankas ikonu, kad tā vērtība ir `null`. `isDefault` attiecas tikai uz šo klientu un iespēju, nevis uz iestādi globāli. [`GET /v3/institutions`](/api-reference/institutions/get-v3-institutions) atgriež to pašu `logoUrl`, kura vērtība var būt `null`. Iestāžu ID ir necaurredzami, tāpēc apstrādājiet jaunus ID bez koda izmaiņām.
 
 ```json Institution entry
@@ -55,7 +57,7 @@ Katrs iestādes ieraksts ietver `logoUrl` un karodziņu `isDefault`. Izmantojiet
 }
 ```
 
-Katrai nosauktajai iespējai katrs iestādes ieraksts uzskaita arī `currencies`. Katrs elements norāda valūtas `code`, ko izsniegts konts var saņemt, un `institution`, kas jānosūta, kad [atverat šo kontu](/lv/integration/issue-bank-account#choose-the-bank). `ach_named`, `wire_named` un `rtp_named` uzskaita USD. `sepa_named` uzskaita EUR, `faster_payments_named` uzskaita GBP, un `ipp_named` uzskaita AED. `swift_named` uzskaita katru valūtu, kurā banka izsniedz SWIFT kontus. Valūta var norādīt citu iestādi nekā pats ieraksts. Piemēram, SWIFT valūtas, kas nav USD, bankā `lead_bank` norāda `bmo`. Apkopotās iespējas izlaiž `currencies`.
+Nosauktajām iespējām `institutions[].currencies` uzskaita valūtas `code` un `institution`, kas jānosūta, kad [atverat kontu](/lv/integration/issue-bank-account#choose-the-bank). Iestāde var atšķirties atkarībā no valūtas. Piemēram, SWIFT valūtas, kas nav USD, bankā `lead_bank` norāda `bmo`. Tukšs saraksts nozīmē, ka šī banka šajā variantā neatver atsevišķu kontu. Apkopotās iespējas izlaiž šo lauku `institutions`.
 
 Iespējai `swift_named` banka nosaka, kuras no šīm valūtām katrs klients var atvērt. Konts valūtā, ko banka šim klientam nepiedāvā, beidzas ar `rejected` un `statusReason.code: currency_unavailable`.
 
@@ -103,6 +105,48 @@ Pašreizējie iemeslu kodi:
 
 Apstrādājiet nezināmus kodus bez koda izmaiņām, jo Swipelux var pievienot jaunus kodus. Banka nekad neparādās gan `institutions`, gan `unavailableInstitutions`. `unavailableInstitutions` ir vienmēr klātesošs un ir `[]` apkopotajos un ne-bankas ierakstos. Banka, kas nav nevienā no sarakstiem, ir izlaista iemesla dēļ, kas nav saistīts ar šo klientu. Ja iespējas pieprasījumā norādāt nepieejamu banku, joprojām tiek atgriezts [`422 capability_institutions_unsupported`](/integration/errors#capability-institutions-unsupported).
 
+### Pārbaudiet, kur var atvērt kontu {#check-where-an-account-can-open}
+
+Lasiet `banks`, lai uzzinātu, kur šis klients var atvērt kontu. Nosauktajām iespējām tas ietver bankas no `institutions` un `unavailableInstitutions`, kā arī bankas, kurās klientam ir pieteikums šim variantam. Arī kopīgo kontu variantos var būt norādītas bankas. Bankai, kas apstrādā tikai izmaksas, ir `accountOpening: "none"` un tukšs `currencies` saraksts. Ja `banks` saraksts ir tukšs, konta atvēršanai nav nevienas bankas, ko izvēlēties. Katra banka ietver `id`, `name`, `bic`, `logoUrl` un klienta statusu šajā bankā.
+
+```json Bank entry
+{
+  "banks": [
+    {
+      "id": "jpmorgan",
+      "name": "JPMorgan Chase",
+      "bic": "CHASUS33",
+      "logoUrl": null,
+      "status": "approved",
+      "applicationId": "apl_000000000000000005",
+      "accountOpening": "now",
+      "currencies": [
+        { "code": "USD", "institution": "jpmorgan" }
+      ]
+    }
+  ]
+}
+```
+
+`status` ir viena no šīm vērtībām:
+
+- `approved`: gatavs pieteikums bankā aptver šo variantu.
+- `pending`: pieteikums bankā to pieprasīja, un banka to vēl nav apstiprinājusi.
+- `refused`: banka noraidīja klientu.
+- `not_requested`: neviens pieteikums bankā to nepieprasa. Iespējas pieprasījums var izvēlēties šo banku.
+- `not_offered`: banka nepieņem šo klientu šim variantam.
+
+`applicationId` norāda pieteikumu, kas nosaka `status`, vai ir `null`. `accountOpening` norāda, ko šobrīd dara [izsniegta konta pieprasījums](/lv/integration/issue-bank-account#choose-the-bank), kurā norādīta šī banka:
+
+- `now`: pieprasījums tiek pieņemts, un konts tiek izsniegts.
+- `after_approval`: pieprasījums tiek pieņemts ar `allowPending: true` un gaida bankas apstiprinājumu.
+- `application`: vispirms pieprasiet iespēju ar šo banku laukā `institutions`.
+- `none`: šajā bankā šobrīd netiek pieņemts neviens konta pieprasījums.
+
+Vērtībām `now` un `after_approval` `currencies` uzskaita tikai valūtas, kurās pieprasījums tiek pieņemts. Tāpēc valūta, kurā klientam šajā bankā jau ir konts, ir izlaista. Citos gadījumos tas uzskaita katru valūtu, kurā banka atver šo variantu. Katrs elements norāda nosūtāmo `institution`, tāpat kā `institutions[].currencies`.
+
+Lemjiet par konta atvēršanas piedāvāšanu bankā tikai pēc `accountOpening`. `institutions` atbild uz citu jautājumu: kur var nosūtīt jaunu iespējas pieprasījumu. Tas var uzskaitīt vienu noklusējuma banku, kamēr cita banka jau ir apstiprinājusi klientu.
+
 ### Apkopotais un nosauktais konta veids {#pooled-vs-named-account-types}
 
 Bankas iespējas ir divos variantos, kas kodēti kā lauks `accountType` un iespējas ID sufikss (piemēram, `ach_pooled`, `wire_named`):
@@ -130,6 +174,8 @@ curl --request POST \
 ```
 
 Izmantojiet skaidru `institutions` masīvu tikai tad, kad jums nepieciešams izvēlēties no atbalstīto iespēju atbildē atgrieztajiem ID.
+
+Lai pieprasītu piekļuvi izsniegtam kontam bankā, kas tajā pašā iespējā apkalpo arī pārskaitījumus, piemēram, NVIO Pagos iespējā `spei_pooled`, pievienojiet `"operation": "issued_account"` blakus `institutions`. Pieprasījums ar `operation` bez `institutions` vai ar banku, kas šai iespējai neatver kontus, atgriež `400 validation_error`.
 
 Saglabājiet `data.status` kā `CAPABILITY_STATUS`, `data.accountProvisioning` kā `ACCOUNT_PROVISIONING_STATUS`, `data.openTaskIds` kā `OPEN_TASK_IDS` un katru `data.applications[].id` sarakstā `APPLICATION_IDS`.
 
@@ -349,7 +395,7 @@ Imports aizpilda tikai prasības, kas norādītas `coveredRequirementIds`: ID do
 | --- | --- | --- |
 | `409` | `verification_already_started` | Šim klientam jau ir verifikācija, kas notiek vai ir pabeigta pie Swipelux, vai arī imports jau notiek, piemēram, tāpēc, ka klients atvēra mitināto saiti. Neatkārtojiet. Turpiniet ar esošo sesiju. |
 | `409` | `verification_session_not_allowed` | Uzdevums vai sesija nav piemērota importam. Neatkārtojiet. Nolasiet uzdevumu un izmantojiet tā piedāvātos veidus. |
-| `422` | `share_token_rejected` | Identitātes verifikācijas pakalpojumu sniedzējs noraidīja marķieri, piemēram, tāpēc, ka tā derīgums beidzās, tas jau tika izmantots vai tika izsniegts citam saņēmējam. Ģenerējiet jaunu marķieri Swipelux un atkārtojiet ar jaunu `Idempotency-Key`. |
+| `422` | `share_token_rejected` | Identitātes verifikācijas pakalpojumu sniedzējs noraidīja marķieri. Iemeslu un nākamo darbību skatiet `rejectionReason` un [`share_token_rejected`](/integration/errors#share-token-rejected). Katru jaunu pieprasījumu nosūtiet ar jaunu `Idempotency-Key`. |
 | `503` | `kyc_provider_unavailable` | Ar `retryable: true` Swipelux vēl nebija nosūtījis marķieri. Atkārtojiet pēc brīža. Ar `retryable: false` imports, iespējams, notika, bet to nevarēja apstiprināt. Nesūtiet marķieri atkārtoti. Turpiniet, izmantojot sesijas mitināto saiti. |
 
 ### Augšupielādējiet dokumentus {#upload-documents}
@@ -369,6 +415,12 @@ curl --request POST \
 Saglabājiet atgriezto `data.id` kā `DOCUMENT_ID`, pirms iesniedzat atbildi, kas uz to atsaucas.
 
 Katrs v3 dokumenta resurss ietver `contentSha256`, saglabātā faila SHA-256 kontrolsummu formā `sha256:`, kam seko heksadecimālā kontrolsumma mazajiem burtiem. Divi dokumenti ar vienādu kontrolsummu ir baitu ziņā identiski. Lai pārbaudītu, vai klients failu jau ir augšupielādējis, piemēram, failu, kura aizstāšanu pieprasīja pārskatītājs, aprēķiniet tā SHA-256 pirms augšupielādes un salīdziniet to ar `contentSha256` dokumentiem, uz kuriem iepriekšējā iesnieguma atbildes atsaucas laukā `documentIds`. Lauks ir `null` dokumentiem, kas saglabāti, pirms Swipelux sāka reģistrēt kontrolsummas.
+
+Dokumenta atbildē jābūt vismaz vienam failam, kas šim pieprasījumam vēl nav atgriezts. Ja katrs atbildes fails tika atgriezts iepriekšējā pārskatīšanā, Swipelux noraida atbildi ar `documents_already_returned`. Iepriekšējos failus varat nosūtīt atkārtoti kopā ar jaunu. Ja fails tika atgriezts kļūdas pēc, augšupielādējiet to vēlreiz, lai iegūtu jaunu dokumenta ID. Pārskatītājs joprojām redz iepriekšējo lēmumu.
+
+Daži dokumentu pieprasījumi ierobežo faila lielumu. `request.constraints.maxSizeBytes` ierobežo katru failu. `request.constraints.maxTotalSizeBytes` ierobežo visu vienas atbildes failu kopējo lielumu. Ja faili kopā to pārsniedz, Swipelux noraida atbildi ar `400 validation_error` un norādi uz šīs atbildes `documentIds`. Samaziniet failu lielumu un iekļaujiet katru nepieciešamo dokumenta pusi.
+
+Pirms autovadītāja apliecības augšupielādes pārbaudiet izdevējvalsti. Ja pieprasījums ietver `request.constraints.driversLicenseIssuingCountries`, izmantojiet apliecību, kas izdota kādā no uzskaitītajām valstīm, un nosūtiet tās divburtu valsts kodu kā `issuingCountry` laukā `documentMetadata`. Ja apliecība neatbilst, izvēlieties citu pieņemtu dokumenta veidu.
 
 Lai vēlāk izgūtu saglabātu failu, izsauciet [`GET /v3/customers/{customerId}/documents/{documentId}/download`](/api-reference/documents/get-v3-customers-by-customer-id-documents-by-document-id-download). Swipelux atgriež `url`, kas lejupielādē failu kā pielikumu un kura derīgums beidzas pēc vienas stundas. Arhivēti dokumenti atgriež `404`.
 
@@ -400,9 +452,11 @@ JSON
 
 Ņemiet katru prasības ID un atbildes veidu no jaunākā uzdevuma. Ja API ziņo, ka uzdevums ir mainījies, atkārtoti ielādējiet to un pārveidojiet iesniegumu no jaunās versijas.
 
+Lai sniegtu kontekstu Swipelux pārskatītājam, piemēram, kāpēc dokuments precīzi neatbilst pieprasījumam, pievienojiet neobligātu augšējā līmeņa `note` līdz 1000 rakstzīmēm. Swipelux noņem sākuma un beigu atstarpes un tukšu piezīmi uzskata par neesošu. Piezīme, kas satur saiti uz Swipelux veidlapu, atgriež `400`. Piezīmi lasa tikai Swipelux pārskatītāji. Iesnieguma vai uzdevuma lasījumi to neatgriež, un webhook izsaukumi to neietver.
+
 #### Saglabājiet derīgās atbildes ar `allowPartial` {#keep-valid-answers-with-allowpartial}
 
-Pēc noklusējuma viena noraidīta atbilde liek visam pieprasījumam neizdoties, un Swipelux neko nesaglabā. Atbilde ir `400 validation_error`, `400 invalid_document_reference` vai `409 absence_conflicts_with_profile`. Pievienojiet `"allowPartial": true`, ja vēlaties, lai Swipelux saglabā derīgās atbildes un noraida tikai nederīgās:
+Pēc noklusējuma viena noraidīta atbilde liek visam pieprasījumam neizdoties, un Swipelux neko nesaglabā. Atbilde ir `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` vai `409 absence_conflicts_with_profile`. Pievienojiet `"allowPartial": true`, ja vēlaties, lai Swipelux saglabā derīgās atbildes un noraida tikai nederīgās:
 
 ```json Partial submission request
 {
@@ -438,6 +492,7 @@ Katrai noraidītajai atbildei ir viens no šiem kodiem:
 | `invalid` | Atbilde neatbilst pieprasījuma formai, formātam vai ierobežojumiem, vai klienta profils nepieņem vērtību. |
 | `absence_conflicts_with_profile` | Prombūtne tika nosūtīta vērtībai, kas ir profilā. |
 | `invalid_document_reference` | Atsauces dokumentu nevar izmantot šim klientam un šim pieprasījumam. |
+| `documents_already_returned` | Katrs dokumenta atbildes fails šim pieprasījumam jau ir atgriezts. Nosūtiet jaunu failu vienu pašu vai kopā ar iepriekšējiem. |
 | `depends_on_refused_answer` | Atbilde pati par sevi ir derīga, bet tiek vērtēta kopā ar noraidītu atbildi. Nosacījuma atbilde un atbilde, kas to kontrolē, tiek saglabātas vai noraidītas kopā. |
 
 Var tikt pievienoti citi kodi. Nezināmu kodu apstrādājiet kā `invalid`. `message` nekad neatkārto iesniegto vērtību.
@@ -463,6 +518,8 @@ curl --request POST \
 ```
 
 Swipelux atgriež `200` ar iesniegumu laukā `data`. Tā `outcome` kļūst `withdrawn`, tā atbildes atgriežas statusā `action_required` bez `reviewFeedback`, un nākamais iesniegums sāk jaunu `remediationRound`. Jau pieņemtās prasības un klienta profils paliek nemainīgi. Atbildes, ko Swipelux aizpildīja no profila vai reģistrētiem failiem, paliek pārskatīšanā. Atsaukt varat tik reižu, cik nepieciešams. Nolasiet uzdevumu vēlreiz un pēc tam iesniedziet labotās atbildes.
+
+Daži uzdevumi pieprasa tikai datus, kas trūka bankas pieteikumā. Ja banka kopš tā laika ir saņēmusi šo pieteikumu, atsaukšana aizver uzdevumu, nevis atgriež atbildes. Uzdevums kļūst `canceled` vai `satisfied`, ja tajā ir pieņemta atbilde, un jauns iesniegums atgriež `409 task_changed` ar uzdevuma `currentStatus`.
 
 Swipelux noraida atsaukšanu šādos gadījumos:
 
@@ -496,6 +553,20 @@ Prasība tiek atvasināta no pašreizējā saistīto pušu saraksta, tāpēc par
 - Varat arī tieši atsaukties uz kvalificējošu pusi ar `resource_reference` atbildi, kas satur tās `relatedPartyId`.
 - Prasība paliek uzskaitīta pašreizējā uzdevumā arī pēc tās izpildes. Kad neviena cita saistība vairs nav atvērta, uzdevums kļūst `satisfied`.
 - Pēdējās kvalificējošās puses arhivēšana vai to faktu noņemšana, kas to kvalificēja, atkārtoti atver prasību pat pēc tam, kad uzdevums bija `satisfied`.
+
+Dažas bankas pieprasa arī direktoru. Ja nevienai klienta saistītajai pusei nav lomas `director` vai `control_person`, uzņēmuma datu ievākšanas uzdevums ietver otru `resource_reference` prasību ar atslēgu `director`:
+
+```json Director requirement
+{
+  "type": "resource_reference",
+  "prompt": "Add or select a director, or another person who manages the business.",
+  "required": true,
+  "resourceType": "related_party",
+  "qualification": "control_person"
+}
+```
+
+To izpilda saistītā puse `person` ar jebkuru no šīm lomām, un uz to attiecas tie paši noteikumi kā uz patiesā labuma guvēja prasību. Šajās bankās patiesā labuma guvējs, kas deklarēts bez procenta, savā uzdevumā saņem `profile` prasību laukam `/ownership`. Atbildiet uz to ar viņa īpašumtiesību procentu.
 
 ## Turpiniet, kad iespēja ir gatava {#continue-when-the-capability-is-ready}
 

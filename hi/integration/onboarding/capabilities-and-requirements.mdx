@@ -35,6 +35,8 @@ curl --request GET \
 
 एक response entry चुनें जो इच्छित `directions`, `method`, और `accountType` से मेल खाती हो। केवल तब जारी रखें जब `availability` `available` या `beta` हो और `eligibility.eligible` `true` हो। यदि `institutions` लौटाए जाते हैं, तो केवल उस response से एक ID चुनें।
 
+Bank destination बनाने के लिए, किसी capability के `destinationTypes` में उसका `type` खोजें। उदाहरण के लिए, `ach_pooled` में `ach` सूचीबद्ध है, और `pix_pooled` में `pix` और `pix_safe` सूचीबद्ध हैं। उस type को सूचीबद्ध करने वाली कम से कम एक capability `ready` होनी चाहिए, अन्यथा [`POST /v3/customers/{customerId}/recipients/{recipientId}/destinations`](/api-reference/recipients/post-v3-customers-by-customer-id-recipients-by-recipient-id-destinations) `409 rail_not_ready` लौटाता है। Wallet destinations के लिए किसी capability की आवश्यकता नहीं होती। खाली list का मतलब है कि capability कोई bank destination type unlock नहीं करती।
+
 प्रत्येक institution entry में एक `logoUrl` और एक `isDefault` flag शामिल होता है। Bank selection UI में bank का logo दिखाने के लिए `logoUrl` का उपयोग करें, और जब यह `null` हो तो अपना generic bank icon render करें। `isDefault` केवल इस customer और capability पर लागू होता है, institution पर globally नहीं। [`GET /v3/institutions`](/api-reference/institutions/get-v3-institutions) वही nullable `logoUrl` लौटाता है। Institution IDs opaque हैं, इसलिए code बदले बिना नए IDs को handle करें।
 
 ```json Institution entry
@@ -55,7 +57,7 @@ curl --request GET \
 }
 ```
 
-हर named capability के लिए, हर institution entry `currencies` भी सूचीबद्ध करती है। हर item एक currency `code` देता है जिसे issued account प्राप्त कर सकता है, और वह `institution` जिसे आप [उस account को खोलते समय](/hi/integration/issue-bank-account#choose-the-bank) भेजते हैं। `ach_named`, `wire_named` और `rtp_named` USD सूचीबद्ध करते हैं। `sepa_named` EUR, `faster_payments_named` GBP और `ipp_named` AED सूचीबद्ध करता है। `swift_named` हर वह currency सूचीबद्ध करता है जिसमें bank SWIFT accounts issue करता है। कोई currency entry से अलग institution बता सकती है। उदाहरण के लिए, `lead_bank` पर non-USD SWIFT currencies `bmo` बताती हैं। Pooled capabilities `currencies` को छोड़ देती हैं।
+Named capabilities पर, `institutions[].currencies` currency `code` और वह `institution` सूचीबद्ध करता है जिसे आप [account खोलते समय](/hi/integration/issue-bank-account#choose-the-bank) भेजते हैं। Institution currency के अनुसार अलग हो सकता है। उदाहरण के लिए, `lead_bank` पर non-USD SWIFT currencies `bmo` का नाम देती हैं। खाली list का मतलब है कि यह bank इस variant पर अलग account नहीं खोलता। Pooled capabilities `institutions` पर यह field छोड़ देती हैं।
 
 `swift_named` के लिए, bank तय करता है कि हर customer इनमें से कौन-सी currencies खोल सकता है। ऐसी currency में account जो bank इस customer को offer नहीं करता, `statusReason.code: currency_unavailable` के साथ `rejected` पर समाप्त होता है।
 
@@ -103,6 +105,48 @@ Default केवल नए selection पर लागू होता है।
 
 अज्ञात codes को code बदले बिना handle करें, क्योंकि Swipelux नए codes जोड़ सकता है। कोई bank कभी भी `institutions` और `unavailableInstitutions` दोनों में नहीं दिखता। `unavailableInstitutions` हमेशा मौजूद रहता है और pooled व non-bank entries पर `[]` होता है। जो bank किसी भी list में नहीं है, उसे इस customer से असंबंधित किसी कारण से छोड़ा गया है। Capability request में किसी unavailable bank का नाम देने पर अब भी [`422 capability_institutions_unsupported`](/integration/errors#capability-institutions-unsupported) लौटता है।
 
+### देखें कि account कहाँ खुल सकता है {#check-where-an-account-can-open}
+
+यह पता करने के लिए कि यह customer कहाँ account खोल सकता है, `banks` पढ़ें। Named capabilities पर, इसमें `institutions` और `unavailableInstitutions` के banks, साथ ही वे banks शामिल होते हैं जहाँ customer का इस variant के लिए application है। Pooled variants में भी बैंक दिख सकते हैं। जो bank केवल payouts handle करता है, उसमें `accountOpening: "none"` और खाली `currencies` list होती है। खाली `banks` list में account opening के लिए चुनने को कोई bank नहीं होता। हर bank में `id`, `name`, `bic`, `logoUrl` और उस bank पर customer की स्थिति शामिल होती है।
+
+```json Bank entry
+{
+  "banks": [
+    {
+      "id": "jpmorgan",
+      "name": "JPMorgan Chase",
+      "bic": "CHASUS33",
+      "logoUrl": null,
+      "status": "approved",
+      "applicationId": "apl_000000000000000005",
+      "accountOpening": "now",
+      "currencies": [
+        { "code": "USD", "institution": "jpmorgan" }
+      ]
+    }
+  ]
+}
+```
+
+`status` इनमें से एक होता है:
+
+- `approved`: bank पर एक ready application इस variant को cover करता है।
+- `pending`: bank पर एक application ने इसका अनुरोध किया है और bank ने अभी इसे approve नहीं किया है।
+- `refused`: bank ने customer को reject कर दिया।
+- `not_requested`: bank पर कोई application इसका अनुरोध नहीं करता। Capability request इस bank को चुन सकता है।
+- `not_offered`: bank इस variant के लिए इस customer को स्वीकार नहीं करता।
+
+`applicationId` उस application का नाम देता है जो `status` तय करता है, या `null` होता है। `accountOpening` बताता है कि इस bank का नाम देने वाला [issued account request](/hi/integration/issue-bank-account#choose-the-bank) अभी क्या करता है:
+
+- `now`: request स्वीकार होता है और account जारी होता है।
+- `after_approval`: request `allowPending: true` के साथ स्वीकार होता है और bank के approval की प्रतीक्षा करता है।
+- `application`: पहले `institutions` में इस bank के साथ capability का अनुरोध करें।
+- `none`: अभी इस bank पर कोई account request स्वीकार नहीं होता।
+
+`now` और `after_approval` के लिए, `currencies` केवल वे currencies सूचीबद्ध करता है जिनमें request स्वीकार होता है। इसलिए जिस currency में customer का इस bank पर पहले से account है, वह छोड़ दी जाती है। अन्यथा यह हर वह currency सूचीबद्ध करता है जिसमें bank यह variant खोलता है। हर item भेजने के लिए `institution` का नाम देता है, जैसे `institutions[].currencies` में।
+
+किसी bank पर account opening offer करनी है या नहीं, यह केवल `accountOpening` से तय करें। `institutions` एक अलग सवाल का जवाब देता है: नया capability request कहाँ जा सकता है। यह एक ही default bank सूचीबद्ध कर सकता है, जबकि कोई दूसरा bank customer को पहले ही approve कर चुका हो।
+
 ### Pooled बनाम named account types {#pooled-vs-named-account-types}
 
 Bank capabilities दो variants में आती हैं, जिन्हें `accountType` field और capability ID suffix (उदाहरण के लिए `ach_pooled`, `wire_named`) के रूप में encode किया गया है:
@@ -130,6 +174,8 @@ curl --request POST \
 ```
 
 एक explicit `institutions` array का उपयोग केवल तब करें जब आपको supported-capability response द्वारा लौटाए गए IDs में से चयन करने की आवश्यकता हो।
+
+किसी ऐसे bank पर issued account के लिए access का अनुरोध करने के लिए जो उसी capability पर transfers भी serve करता है, जैसे `spei_pooled` पर NVIO Pagos, `institutions` के साथ `"operation": "issued_account"` जोड़ें। `operation` वाला लेकिन `institutions` के बिना request, या ऐसे bank वाला request जो इस capability के लिए accounts नहीं खोलता, `400 validation_error` लौटाता है।
 
 `data.status` को `CAPABILITY_STATUS`, `data.accountProvisioning` को `ACCOUNT_PROVISIONING_STATUS`, `data.openTaskIds` को `OPEN_TASK_IDS`, और प्रत्येक `data.applications[].id` को `APPLICATION_IDS` में संग्रहीत करें।
 
@@ -349,7 +395,7 @@ Import केवल `coveredRequirementIds` में सूचीबद्ध r
 | --- | --- | --- |
 | `409` | `verification_already_started` | इस customer के पास Swipelux के साथ पहले से कोई in-progress या completed verification है, या कोई import पहले से चल रहा है, उदाहरण के लिए क्योंकि customer ने hosted link खोला था। Retry न करें। मौजूदा session के ज़रिए जारी रखें। |
 | `409` | `verification_session_not_allowed` | Task या session import के लिए eligible नहीं है। Retry न करें। Task पढ़ें और उसमें दिए गए methods का उपयोग करें। |
-| `422` | `share_token_rejected` | Identity verification provider ने token को अस्वीकार कर दिया, उदाहरण के लिए क्योंकि वह expire हो गया था, पहले ही उपयोग हो चुका था, या किसी अन्य recipient के लिए जारी किया गया था। Swipelux के लिए एक नया token generate करें और नई `Idempotency-Key` के साथ retry करें। |
+| `422` | `share_token_rejected` | Identity verification provider ने token को अस्वीकार कर दिया। कारण और अगले कदम के लिए [`share_token_rejected`](/integration/errors#share-token-rejected) में `rejectionReason` पढ़ें। कोई भी नया request नई `Idempotency-Key` के साथ भेजें। |
 | `503` | `kyc_provider_unavailable` | `retryable: true` होने पर, Swipelux ने अभी तक token नहीं भेजा था। कुछ देर बाद retry करें। `retryable: false` होने पर, import हो चुका हो सकता है लेकिन उसकी पुष्टि नहीं हो सकी। Token दोबारा न भेजें। Session के hosted link के ज़रिए जारी रखें। |
 
 ### Documents upload करें {#upload-documents}
@@ -369,6 +415,12 @@ curl --request POST \
 Answer submit करने से पहले जो इसे संदर्भित करता है, लौटाए गए `data.id` को `DOCUMENT_ID` के रूप में संग्रहीत करें।
 
 हर v3 document resource में `contentSha256` शामिल होता है, जो stored file का SHA-256 digest है, `sha256:` के बाद lowercase hex digest के रूप में। एक ही digest वाले दो documents byte-identical होते हैं। यह जाँचने के लिए कि कोई file customer पहले ही upload कर चुका है या नहीं, उदाहरण के लिए वह file जिसे किसी reviewer ने replace करने को कहा, upload करने से पहले उसका SHA-256 compute करें और उसे उन documents के `contentSha256` से compare करें जिन्हें पिछले submission के answers `documentIds` में reference करते हैं। Swipelux के digests record करने से पहले stored documents के लिए यह field `null` होता है।
+
+Document answer में कम से कम एक ऐसी file शामिल होनी चाहिए जो उस request के लिए पहले से return नहीं की गई हो। जब answer की हर file किसी पिछले review में return की गई थी, तो Swipelux answer को `documents_already_returned` के साथ refuse करता है। आप पिछली files को नई file के साथ फिर से भेज सकते हैं। अगर कोई file गलती से return की गई थी, तो नया document ID पाने के लिए उसे फिर से upload करें। Reviewer को अब भी पिछला निर्णय दिखता है।
+
+कुछ document requests file size सीमित करते हैं। `request.constraints.maxSizeBytes` हर file को सीमित करता है। `request.constraints.maxTotalSizeBytes` एक answer की सभी files के कुल size को सीमित करता है। जब files मिलकर इससे अधिक हो जाती हैं, तो Swipelux answer को `400 validation_error` और उस answer के `documentIds` की ओर pointer के साथ refuse करता है। File sizes कम करें और document के हर आवश्यक side को शामिल करें।
+
+Driver's license upload करने से पहले issuing country check करें। अगर request में `request.constraints.driversLicenseIssuingCountries` शामिल है, तो सूचीबद्ध देशों में से किसी एक में जारी license का उपयोग करें और उसका two-letter country code `documentMetadata` में `issuingCountry` के रूप में भेजें। अगर license qualify नहीं करता, तो कोई दूसरा accepted document type चुनें।
 
 किसी संग्रहीत फ़ाइल को बाद में प्राप्त करने के लिए, [`GET /v3/customers/{customerId}/documents/{documentId}/download`](/api-reference/documents/get-v3-customers-by-customer-id-documents-by-document-id-download) कॉल करें। Swipelux एक `url` लौटाता है जो फ़ाइल को attachment के रूप में download करता है और एक घंटे बाद समाप्त हो जाता है। Archived documents `404` लौटाते हैं।
 
@@ -400,9 +452,11 @@ JSON
 
 प्रत्येक requirement ID और answer type नवीनतम task से लें। यदि API यह रिपोर्ट करता है कि task बदल गया है, तो इसे पुन: प्राप्त करें और नए revision से submission को फिर से बनाएँ।
 
+Swipelux reviewer को context देने के लिए, जैसे कि कोई document request से बिल्कुल मेल क्यों नहीं खाता, 1000 characters तक का एक optional top-level `note` जोड़ें। Swipelux शुरुआत और अंत के whitespace को हटा देता है और blank note को absent मानता है। Swipelux form link वाला note `400` लौटाता है। Note केवल Swipelux reviewers पढ़ते हैं। Submission या task के reads इसे नहीं लौटाते, और webhooks में यह शामिल नहीं होता।
+
 #### `allowPartial` के साथ valid answers रखें {#keep-valid-answers-with-allowpartial}
 
-Default रूप से, एक refused answer पूरे request को fail कर देता है और Swipelux कुछ भी store नहीं करता। Response `400 validation_error`, `400 invalid_document_reference` या `409 absence_conflicts_with_profile` होता है। जब आप चाहते हैं कि Swipelux valid answers store करे और केवल invalid answers को refuse करे, तो `"allowPartial": true` जोड़ें:
+Default रूप से, एक refused answer पूरे request को fail कर देता है और Swipelux कुछ भी store नहीं करता। Response `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` या `409 absence_conflicts_with_profile` होता है। जब आप चाहते हैं कि Swipelux valid answers store करे और केवल invalid answers को refuse करे, तो `"allowPartial": true` जोड़ें:
 
 ```json Partial submission request
 {
@@ -438,6 +492,7 @@ Swipelux `data` में stored submission के साथ `201` लौटा�
 | `invalid` | Answer request के shape, format या constraints को पूरा नहीं करता, या customer profile value को स्वीकार नहीं करता। |
 | `absence_conflicts_with_profile` | ऐसी value के लिए absence भेजी गई जो profile में मौजूद है। |
 | `invalid_document_reference` | Referenced document इस customer और request के लिए उपयोग नहीं किया जा सकता। |
+| `documents_already_returned` | Document answer की हर file इस request के लिए पहले ही return की जा चुकी है। नई file भेजें, अकेले या पिछली files के साथ। |
 | `depends_on_refused_answer` | Answer अपने आप में valid है लेकिन refused answer के साथ मिलाकर judge किया जाता है। एक conditional answer और उसे control करने वाला answer साथ में रखे या refuse किए जाते हैं। |
 
 आगे और codes जोड़े जा सकते हैं। Unknown code को `invalid` मानें। `message` कभी भी submitted value को नहीं दोहराता।
@@ -463,6 +518,8 @@ curl --request POST \
 ```
 
 Swipelux `data` में submission के साथ `200` लौटाता है। उसका `outcome` `withdrawn` हो जाता है, उसके answers `reviewFeedback` के बिना `action_required` पर लौट आते हैं, और अगला submission एक नया `remediationRound` शुरू करता है। पहले से accepted requirements और customer profile अपरिवर्तित रहते हैं। जिन answers को Swipelux ने profile या record पर मौजूद files से भरा, वे review में बने रहते हैं। आप जितनी बार ज़रूरत हो withdraw कर सकते हैं। Task को फिर से पढ़ें, फिर corrected answers submit करें।
+
+कुछ tasks केवल वे details माँगते हैं जो किसी bank के application में नहीं थीं। अगर bank को वह application तब से मिल चुका है, तो withdrawal answers लौटाने के बजाय task को बंद कर देता है। Task `canceled` हो जाता है, या accepted answer होने पर `satisfied`, और नया submission task के `currentStatus` के साथ `409 task_changed` लौटाता है।
 
 Swipelux इन मामलों में withdrawal को refuse करता है:
 
@@ -496,6 +553,20 @@ Submission `outcome` अब `withdrawn` हो सकता है। ऐसे 
 - आप एक `resource_reference` answer के साथ, जो उसका `relatedPartyId` रखता है, किसी qualifying party को स्पष्ट रूप से reference भी कर सकते हैं।
 - पूरा होने के बाद भी requirement वर्तमान task में सूचीबद्ध रहता है। जब कोई अन्य obligation खुला नहीं रहता, तो task `satisfied` हो जाता है।
 - आखिरी qualifying party को archive करना, या उसे qualify करने वाले facts को हटाना, requirement को फिर से खोल देता है, भले ही task `satisfied` हो चुका हो।
+
+कुछ banks को director की भी आवश्यकता होती है। जब customer की किसी भी related party के पास `director` या `control_person` role नहीं होता, तो business intake task में key `director` वाली दूसरी `resource_reference` requirement होती है:
+
+```json Director requirement
+{
+  "type": "resource_reference",
+  "prompt": "Add or select a director, or another person who manages the business.",
+  "required": true,
+  "resourceType": "related_party",
+  "qualification": "control_person"
+}
+```
+
+इनमें से किसी भी role वाली `person` related party इसे पूरा करती है, और यह beneficial-owner requirement जैसे ही नियमों का पालन करती है। इन banks के लिए, बिना percentage के declare किए गए beneficial owner को उसके अपने task में `/ownership` के लिए एक `profile` requirement मिलती है। उसका उत्तर उनके ownership percentage से दें।
 
 ## जब capability तैयार हो तो जारी रखें {#continue-when-the-capability-is-ready}
 

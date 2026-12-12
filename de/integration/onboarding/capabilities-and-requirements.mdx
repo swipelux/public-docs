@@ -35,6 +35,8 @@ curl --request GET \
 
 Wählen Sie einen Antwort-Eintrag, der den beabsichtigten `directions`, `method` und `accountType` entspricht. Fahren Sie nur fort, wenn `availability` gleich `available` oder `beta` und `eligibility.eligible` gleich `true` ist. Wenn `institutions` zurückgegeben werden, wählen Sie nur eine ID aus dieser Antwort aus.
 
+Um ein Bankziel anzulegen, suchen Sie seinen `type` in den `destinationTypes` einer Fähigkeit. Zum Beispiel listet `ach_pooled` `ach` auf, und `pix_pooled` listet `pix` und `pix_safe` auf. Mindestens eine Fähigkeit, die den Typ auflistet, muss `ready` sein, sonst gibt [`POST /v3/customers/{customerId}/recipients/{recipientId}/destinations`](/api-reference/recipients/post-v3-customers-by-customer-id-recipients-by-recipient-id-destinations) `409 rail_not_ready` zurück. Wallet-Ziele benötigen keine Fähigkeit. Eine leere Liste bedeutet, dass die Fähigkeit keine Bankzieltypen freischaltet.
+
 Jeder Institutionseintrag enthält eine `logoUrl` und ein `isDefault`-Flag. Verwenden Sie `logoUrl`, um das Logo der Bank in einer Bankauswahl-UI anzuzeigen, und rendern Sie Ihr eigenes generisches Banksymbol, wenn der Wert `null` ist. `isDefault` gilt nur für diesen Kunden und diese Fähigkeit, nicht global für die Institution. [`GET /v3/institutions`](/api-reference/institutions/get-v3-institutions) gibt dieselbe nullable `logoUrl` zurück. Institutions-IDs sind opak, verarbeiten Sie neue IDs daher ohne Codeänderungen.
 
 ```json Institution entry
@@ -55,7 +57,7 @@ Jeder Institutionseintrag enthält eine `logoUrl` und ein `isDefault`-Flag. Verw
 }
 ```
 
-Für jede benannte Fähigkeit listet jeder Institutionseintrag auch `currencies` auf. Jedes Element gibt einen Währungs-`code` an, den ein ausgegebenes Konto empfangen kann, und die `institution`, die Sie senden, wenn Sie [dieses Konto eröffnen](/de/integration/issue-bank-account#choose-the-bank). `ach_named`, `wire_named` und `rtp_named` listen USD auf. `sepa_named` listet EUR, `faster_payments_named` listet GBP und `ipp_named` listet AED auf. `swift_named` listet jede Währung auf, in der die Bank SWIFT-Konten ausgibt. Eine Währung kann eine andere Institution nennen als der Eintrag selbst. Zum Beispiel nennen Nicht-USD-SWIFT-Währungen bei `lead_bank` `bmo`. Gepoolte Fähigkeiten lassen `currencies` weg.
+Bei benannten Fähigkeiten listet `institutions[].currencies` den Währungs-`code` und die `institution` auf, die Sie senden, wenn Sie [ein Konto eröffnen](/de/integration/issue-bank-account#choose-the-bank). Die Institution kann je nach Währung unterschiedlich sein. Zum Beispiel nennen Nicht-USD-SWIFT-Währungen bei `lead_bank` `bmo`. Eine leere Liste bedeutet, dass diese Bank für diese Variante kein separates Konto eröffnet. Gepoolte Fähigkeiten lassen dieses Feld in `institutions` weg.
 
 Bei `swift_named` entscheidet die Bank, welche dieser Währungen jeder Kunde eröffnen kann. Ein Konto in einer Währung, die die Bank diesem Kunden nicht anbietet, endet als `rejected` mit `statusReason.code: currency_unavailable`.
 
@@ -103,6 +105,48 @@ Aktuelle Grundcodes:
 
 Behandeln Sie unbekannte Codes ohne Codeänderungen, da Swipelux neue Codes hinzufügen kann. Eine Bank erscheint nie gleichzeitig in `institutions` und `unavailableInstitutions`. `unavailableInstitutions` ist immer vorhanden und bei pooled und Nicht-Bank-Einträgen `[]`. Eine Bank, die in keiner der beiden Listen steht, wird aus einem Grund ausgelassen, der nichts mit diesem Kunden zu tun hat. Wenn Sie eine nicht verfügbare Bank in einer Fähigkeitsanfrage angeben, wird weiterhin [`422 capability_institutions_unsupported`](/integration/errors#capability-institutions-unsupported) zurückgegeben.
 
+### Prüfen, wo ein Konto eröffnet werden kann {#check-where-an-account-can-open}
+
+Lesen Sie `banks`, um herauszufinden, wo dieser Kunde ein Konto eröffnen kann. Bei named Fähigkeiten enthält das Feld die Banken aus `institutions` und `unavailableInstitutions` sowie Banken, bei denen der Kunde einen Antrag für diese Variante hat. Auch bei Sammelkonten kann die Liste Banken enthalten. Eine Bank, die nur Payouts abwickelt, hat `accountOpening: "none"` und eine leere `currencies`-Liste. Bei einer leeren `banks`-Liste gibt es keine Bank, die Sie für die Kontoeröffnung auswählen können. Jede Bank enthält `id`, `name`, `bic`, `logoUrl` und den Stand des Kunden bei dieser Bank.
+
+```json Bank entry
+{
+  "banks": [
+    {
+      "id": "jpmorgan",
+      "name": "JPMorgan Chase",
+      "bic": "CHASUS33",
+      "logoUrl": null,
+      "status": "approved",
+      "applicationId": "apl_000000000000000005",
+      "accountOpening": "now",
+      "currencies": [
+        { "code": "USD", "institution": "jpmorgan" }
+      ]
+    }
+  ]
+}
+```
+
+`status` ist einer der folgenden Werte:
+
+- `approved`: Ein bereiter Antrag bei der Bank deckt diese Variante ab.
+- `pending`: Ein Antrag bei der Bank hat sie angefordert, und die Bank hat sie noch nicht genehmigt.
+- `refused`: Die Bank hat den Kunden abgelehnt.
+- `not_requested`: Kein Antrag bei der Bank fordert sie an. Eine Fähigkeitsanfrage kann diese Bank auswählen.
+- `not_offered`: Die Bank akzeptiert diesen Kunden für diese Variante nicht.
+
+`applicationId` nennt den Antrag, der `status` bestimmt, oder ist `null`. `accountOpening` gibt an, was eine [Anfrage für ein ausgegebenes Konto](/de/integration/issue-bank-account#choose-the-bank), die diese Bank nennt, aktuell bewirkt:
+
+- `now`: Die Anfrage wird akzeptiert und das Konto wird ausgegeben.
+- `after_approval`: Die Anfrage wird mit `allowPending: true` akzeptiert und wartet auf die Genehmigung der Bank.
+- `application`: Fordern Sie zuerst die Fähigkeit mit dieser Bank in `institutions` an.
+- `none`: Bei dieser Bank wird aktuell keine Kontoanfrage akzeptiert.
+
+Bei `now` und `after_approval` listet `currencies` nur die Währungen auf, in denen eine Anfrage akzeptiert wird. Eine Währung, in der der Kunde bei dieser Bank bereits ein Konto hat, fehlt deshalb. Andernfalls listet das Feld jede Währung auf, in der die Bank diese Variante eröffnet. Jedes Element nennt die zu sendende `institution`, wie in `institutions[].currencies`.
+
+Entscheiden Sie allein anhand von `accountOpening`, ob Sie die Kontoeröffnung bei einer Bank anbieten. `institutions` beantwortet eine andere Frage: wohin eine neue Fähigkeitsanfrage gehen kann. Das Feld kann eine einzige Standardbank auflisten, während eine andere Bank den Kunden bereits genehmigt hat.
+
 ### Pooled vs. named Kontotypen {#pooled-vs-named-account-types}
 
 Bank-Fähigkeiten gibt es in zwei Varianten, kodiert im Feld `accountType` und dem Fähigkeits-ID-Suffix (zum Beispiel `ach_pooled`, `wire_named`):
@@ -130,6 +174,8 @@ curl --request POST \
 ```
 
 Verwenden Sie ein explizites `institutions`-Array nur, wenn Sie aus IDs auswählen müssen, die von der Supported-Capability-Antwort zurückgegeben wurden.
+
+Um Zugang für ein ausgegebenes Konto bei einer Bank anzufordern, die über dieselbe Fähigkeit auch Transfers abwickelt, zum Beispiel NVIO Pagos bei `spei_pooled`, fügen Sie `"operation": "issued_account"` neben `institutions` hinzu. Eine Anfrage mit `operation` ohne `institutions` oder mit einer Bank, die für diese Fähigkeit keine Konten eröffnet, gibt `400 validation_error` zurück.
 
 Speichern Sie `data.status` als `CAPABILITY_STATUS`, `data.accountProvisioning` als `ACCOUNT_PROVISIONING_STATUS`, `data.openTaskIds` als `OPEN_TASK_IDS` und jede `data.applications[].id` in `APPLICATION_IDS`.
 
@@ -349,7 +395,7 @@ Der Import erfüllt nur die in `coveredRequirementIds` aufgeführten Anforderung
 | --- | --- | --- |
 | `409` | `verification_already_started` | Dieser Kunde hat bei Swipelux bereits eine laufende oder abgeschlossene Verifizierung, oder es läuft bereits ein Import, zum Beispiel weil der Kunde einen gehosteten Link geöffnet hat. Nicht wiederholen. Fahren Sie über die bestehende Session fort. |
 | `409` | `verification_session_not_allowed` | Die Aufgabe oder Session ist nicht für den Import berechtigt. Nicht wiederholen. Lesen Sie die Aufgabe und verwenden Sie die Methoden, die sie anbietet. |
-| `422` | `share_token_rejected` | Der Identitätsverifizierungsanbieter hat das Token abgelehnt, zum Beispiel weil es abgelaufen ist, bereits verwendet wurde oder für einen anderen Empfänger ausgestellt wurde. Erzeugen Sie ein neues Token für Swipelux und wiederholen Sie die Anfrage mit einem neuen `Idempotency-Key`. |
+| `422` | `share_token_rejected` | Der Identitätsverifizierungsanbieter hat das Token abgelehnt. Lesen Sie `rejectionReason` für die Ursache und den nächsten Schritt in [`share_token_rejected`](/integration/errors#share-token-rejected). Senden Sie jede neue Anfrage mit einem neuen `Idempotency-Key`. |
 | `503` | `kyc_provider_unavailable` | Bei `retryable: true` hatte Swipelux das Token noch nicht gesendet. Wiederholen Sie die Anfrage nach einer Wartezeit. Bei `retryable: false` hat der Import möglicherweise stattgefunden, konnte aber nicht bestätigt werden. Senden Sie das Token nicht erneut. Fahren Sie über den gehosteten Link der Session fort. |
 
 ### Dokumente hochladen {#upload-documents}
@@ -369,6 +415,12 @@ curl --request POST \
 Speichern Sie die zurückgegebene `data.id` als `DOCUMENT_ID`, bevor Sie die Antwort einreichen, die darauf verweist.
 
 Jede v3-Dokumentressource enthält `contentSha256`, den SHA-256-Hash der gespeicherten Datei als `sha256:` gefolgt vom hexadezimalen Hash in Kleinbuchstaben. Zwei Dokumente mit demselben Hash sind byte-identisch. Um zu prüfen, ob eine Datei bereits vom Kunden hochgeladen wurde, zum Beispiel eine Datei, deren Ersetzung ein Prüfer angefordert hat, berechnen Sie ihren SHA-256 vor dem Hochladen und vergleichen Sie ihn mit `contentSha256` der Dokumente, auf die die Antworten der früheren Einreichung in `documentIds` verweisen. Das Feld ist `null` für Dokumente, die gespeichert wurden, bevor Swipelux Hashes erfasst hat.
+
+Eine Dokumentantwort muss mindestens eine Datei enthalten, die für diese Anforderung noch nicht zurückgegeben wurde. Wenn jede Datei in der Antwort bei einer früheren Prüfung zurückgegeben wurde, lehnt Swipelux die Antwort mit `documents_already_returned` ab. Sie können frühere Dateien zusammen mit einer neuen erneut senden. Wenn eine Datei versehentlich zurückgegeben wurde, laden Sie sie erneut hoch, um eine neue Dokument-ID zu erhalten. Der Prüfer sieht weiterhin die frühere Entscheidung.
+
+Einige Dokumentanforderungen begrenzen die Dateigröße. `request.constraints.maxSizeBytes` begrenzt jede Datei. `request.constraints.maxTotalSizeBytes` begrenzt die Gesamtgröße aller Dateien in einer Antwort. Wenn die Dateien zusammen diesen Wert überschreiten, lehnt Swipelux die Antwort mit `400 validation_error` und einem Verweis auf die `documentIds` dieser Antwort ab. Verkleinern Sie die Dateien und fügen Sie jede erforderliche Seite des Dokuments bei.
+
+Prüfen Sie das Ausstellungsland, bevor Sie einen Führerschein hochladen. Wenn die Anforderung `request.constraints.driversLicenseIssuingCountries` enthält, verwenden Sie einen Führerschein aus einem der aufgeführten Länder und senden Sie seinen zweistelligen Ländercode als `issuingCountry` in `documentMetadata`. Wenn der Führerschein nicht infrage kommt, wählen Sie einen anderen akzeptierten Dokumenttyp.
 
 Um eine gespeicherte Datei später abzurufen, rufen Sie [`GET /v3/customers/{customerId}/documents/{documentId}/download`](/api-reference/documents/get-v3-customers-by-customer-id-documents-by-document-id-download) auf. Swipelux liefert eine `url`, die die Datei als Anhang herunterlädt und nach einer Stunde abläuft. Archivierte Dokumente liefern `404`.
 
@@ -400,9 +452,11 @@ JSON
 
 Übernehmen Sie jede Anforderungs-ID und jeden Antworttyp aus der neuesten Aufgabe. Wenn die API meldet, dass sich die Aufgabe geändert hat, rufen Sie sie erneut ab und bauen Sie die Einreichung aus der neuen Revision neu auf.
 
+Um dem Swipelux-Prüfer Kontext zu geben, zum Beispiel warum ein Dokument nicht genau der Anforderung entspricht, fügen Sie optional ein `note` auf oberster Ebene mit bis zu 1000 Zeichen hinzu. Swipelux entfernt führende und nachgestellte Leerzeichen und behandelt eine leere Notiz als nicht vorhanden. Eine Notiz, die einen Link zu einem Swipelux-Formular enthält, gibt `400` zurück. Nur Swipelux-Prüfer lesen die Notiz. Leseoperationen für die Einreichung oder Aufgabe geben sie nicht zurück, und Webhooks enthalten sie nicht.
+
 #### Gültige Antworten mit `allowPartial` behalten {#keep-valid-answers-with-allowpartial}
 
-Standardmäßig lässt eine abgelehnte Antwort die gesamte Anfrage scheitern, und Swipelux speichert nichts. Die Antwort ist `400 validation_error`, `400 invalid_document_reference` oder `409 absence_conflicts_with_profile`. Fügen Sie `"allowPartial": true` hinzu, wenn Swipelux die gültigen Antworten speichern und nur die ungültigen ablehnen soll:
+Standardmäßig lässt eine abgelehnte Antwort die gesamte Anfrage scheitern, und Swipelux speichert nichts. Die Antwort ist `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` oder `409 absence_conflicts_with_profile`. Fügen Sie `"allowPartial": true` hinzu, wenn Swipelux die gültigen Antworten speichern und nur die ungültigen ablehnen soll:
 
 ```json Partial submission request
 {
@@ -438,6 +492,7 @@ Jede abgelehnte Antwort hat einen dieser Codes:
 | `invalid` | Die Antwort entspricht nicht der Form, dem Format oder den Einschränkungen der Anforderung, oder das Kundenprofil akzeptiert den Wert nicht. |
 | `absence_conflicts_with_profile` | Eine Abwesenheit wurde für einen Wert gesendet, den das Profil enthält. |
 | `invalid_document_reference` | Ein referenziertes Dokument kann für diesen Kunden und diese Anforderung nicht verwendet werden. |
+| `documents_already_returned` | Jede Datei in der Dokumentantwort wurde für diese Anforderung bereits zurückgegeben. Senden Sie eine neue Datei, allein oder zusammen mit früheren. |
 | `depends_on_refused_answer` | Die Antwort ist für sich gültig, wird aber zusammen mit einer abgelehnten beurteilt. Eine bedingte Antwort und die Antwort, die sie steuert, werden gemeinsam behalten oder abgelehnt. |
 
 Weitere Codes können hinzukommen. Behandeln Sie einen unbekannten Code als `invalid`. `message` wiederholt nie den übermittelten Wert.
@@ -463,6 +518,8 @@ curl --request POST \
 ```
 
 Swipelux gibt `200` mit der Einreichung in `data` zurück. Ihr `outcome` wird `withdrawn`, ihre Antworten kehren ohne `reviewFeedback` zu `action_required` zurück, und die nächste Einreichung beginnt eine neue `remediationRound`. Bereits akzeptierte Anforderungen und das Kundenprofil bleiben unverändert. Antworten, die Swipelux aus dem Profil oder aus hinterlegten Dateien ausgefüllt hat, bleiben in Prüfung. Sie können so oft zurücknehmen, wie Sie benötigen. Lesen Sie die Aufgabe erneut und reichen Sie dann korrigierte Antworten ein.
+
+Einige Aufgaben fragen nur Angaben ab, die im Antrag bei einer Bank fehlten. Wenn die Bank diesen Antrag inzwischen erhalten hat, schließt die Rücknahme die Aufgabe, statt die Antworten zurückzugeben. Die Aufgabe wird `canceled`, oder `satisfied`, wenn sie eine akzeptierte Antwort enthält, und eine neue Einreichung gibt `409 task_changed` mit dem `currentStatus` der Aufgabe zurück.
 
 Swipelux lehnt eine Rücknahme in diesen Fällen ab:
 
@@ -496,6 +553,20 @@ Die Anforderung wird aus dem aktuellen Bestand verbundener Parteien abgeleitet, 
 - Sie können eine qualifizierende Partei auch explizit mit einer `resource_reference`-Antwort referenzieren, die ihre `relatedPartyId` trägt.
 - Die Anforderung bleibt nach ihrer Erfüllung in der aktuellen Aufgabe aufgeführt. Wenn keine andere Verpflichtung mehr offen ist, wird die Aufgabe `satisfied`.
 - Das Archivieren der letzten qualifizierenden Partei oder das Entfernen der Fakten, die sie qualifiziert haben, öffnet die Anforderung erneut, auch nachdem die Aufgabe `satisfied` war.
+
+Einige Banken verlangen außerdem einen Geschäftsführer. Wenn keine verbundene Partei des Kunden die Rolle `director` oder `control_person` hat, trägt die Unternehmens-Intake-Aufgabe eine zweite `resource_reference`-Anforderung mit dem Schlüssel `director`:
+
+```json Director requirement
+{
+  "type": "resource_reference",
+  "prompt": "Add or select a director, or another person who manages the business.",
+  "required": true,
+  "resourceType": "related_party",
+  "qualification": "control_person"
+}
+```
+
+Eine verbundene `person`-Partei mit einer der beiden Rollen erfüllt sie, und es gelten dieselben Regeln wie für die Anforderung zum wirtschaftlich Berechtigten. Bei diesen Banken erhält ein wirtschaftlich Berechtigter, der ohne Prozentangabe deklariert wurde, in seiner eigenen Aufgabe eine `profile`-Anforderung für `/ownership`. Beantworten Sie sie mit seinem Eigentumsanteil.
 
 ## Fortfahren, wenn die Fähigkeit bereit ist {#continue-when-the-capability-is-ready}
 

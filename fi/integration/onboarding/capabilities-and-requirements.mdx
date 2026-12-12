@@ -35,6 +35,8 @@ curl --request GET \
 
 Valitse vastauskohta, joka vastaa aiottua `directions`-, `method`- ja `accountType`-arvoa. Jatka vain, kun `availability` on `available` tai `beta` ja `eligibility.eligible` on `true`. Jos `institutions` palautetaan, valitse vain ID kyseisestä vastauksesta.
 
+Jos haluat luoda pankkikohteen, etsi sen `type` kyvyn `destinationTypes`-kentästä. Esimerkiksi `ach_pooled` listaa `ach`-arvon, ja `pix_pooled` listaa `pix`- ja `pix_safe`-arvot. Vähintään yhden tyypin listaavan kyvyn on oltava `ready`, muuten [`POST /v3/customers/{customerId}/recipients/{recipientId}/destinations`](/api-reference/recipients/post-v3-customers-by-customer-id-recipients-by-recipient-id-destinations) palauttaa `409 rail_not_ready`. Lompakkokohteet eivät tarvitse kykyä. Tyhjä luettelo tarkoittaa, että kyky ei avaa yhtään pankkikohdetyyppiä.
+
 Jokainen instituutiomerkintä sisältää `logoUrl`-kentän ja `isDefault`-lipun. Käytä `logoUrl`-arvoa pankin logon näyttämiseen pankinvalintakäyttöliittymässä ja näytä oma yleinen pankkikuvakkeesi, kun arvo on `null`. `isDefault` koskee vain tätä asiakasta ja kykyä, ei instituutiota yleisesti. [`GET /v3/institutions`](/api-reference/institutions/get-v3-institutions) palauttaa saman null-arvoja sallivan `logoUrl`-kentän. Instituutioiden ID:t ovat läpinäkymättömiä, joten käsittele uudet ID:t ilman koodimuutoksia.
 
 ```json Institution entry
@@ -55,7 +57,7 @@ Jokainen instituutiomerkintä sisältää `logoUrl`-kentän ja `isDefault`-lipun
 }
 ```
 
-Jokaisen nimetyn kyvyn kohdalla jokainen laitosmerkintä listaa myös `currencies`-kentän. Jokainen kohde ilmoittaa valuutan `code`-arvon, jota luotu tili voi vastaanottaa, ja `institution`-arvon, jonka lähetät, kun [avaat tilin](/fi/integration/issue-bank-account#choose-the-bank). `ach_named`, `wire_named` ja `rtp_named` listaavat USD:n. `sepa_named` listaa EUR:n, `faster_payments_named` GBP:n ja `ipp_named` AED:n. `swift_named` listaa jokaisen valuutan, jossa pankki luo SWIFT-tilejä. Valuutta voi nimetä eri laitoksen kuin itse merkintä. Esimerkiksi muut kuin USD-määräiset SWIFT-valuutat kohteessa `lead_bank` nimeävät `bmo`:n. Yhteiset kyvyt jättävät `currencies`-kentän pois.
+Nimetyissä kyvyissä `institutions[].currencies` listaa valuutan `code`-arvon ja `institution`-arvon, jonka lähetät, kun [avaat tilin](/fi/integration/issue-bank-account#choose-the-bank). Laitos voi vaihdella valuutan mukaan. Esimerkiksi muut kuin USD-määräiset SWIFT-valuutat nimeävät `lead_bank`-pankissa `bmo`:n. Tyhjä luettelo tarkoittaa, että tämä pankki ei avaa erillistä tiliä tälle muunnelmalle. Jaetuissa kyvyissä tämä kenttä puuttuu `institutions`-kentästä.
 
 `swift_named`-kyvyn kohdalla pankki päättää, mitkä näistä valuutoista kukin asiakas voi avata. Tili valuutassa, jota pankki ei tarjoa tälle asiakkaalle, päättyy tilaan `rejected` arvolla `statusReason.code: currency_unavailable`.
 
@@ -103,6 +105,48 @@ Nykyiset syykoodit:
 
 Käsittele tuntemattomat koodit ilman koodimuutoksia, koska Swipelux voi lisätä uusia koodeja. Pankki ei koskaan esiinny sekä `institutions`- että `unavailableInstitutions`-kentässä. `unavailableInstitutions` on aina mukana, ja sen arvo on `[]` jaetuissa (pooled) ja muissa kuin pankkimerkinnöissä. Pankki, joka ei ole kummassakaan luettelossa, on jätetty pois syystä, joka ei liity tähän asiakkaaseen. Jos nimeät kykypyynnössä pankin, joka ei ole saatavilla, pyyntö palauttaa edelleen virheen [`422 capability_institutions_unsupported`](/integration/errors#capability-institutions-unsupported).
 
+### Tarkista, missä tilin voi avata {#check-where-an-account-can-open}
+
+Lue `banks` selvittääksesi, missä tämä asiakas voi avata tilin. Nimetyissä kyvyissä se sisältää pankit kentistä `institutions` ja `unavailableInstitutions` sekä pankit, joissa asiakkaalla on hakemus tälle muunnelmalle. Myös yhteistilivaihtoehdot voivat sisältää pankkeja. Pankilla, joka käsittelee vain maksu ulos -maksuja, on `accountOpening: "none"` ja tyhjä `currencies`-luettelo. Tyhjä `banks`-luettelo ei tarjoa yhtään pankkia valittavaksi tilin avaamista varten. Jokainen pankki sisältää `id`-, `name`-, `bic`- ja `logoUrl`-kentät sekä asiakkaan tilanteen kyseisessä pankissa.
+
+```json Bank entry
+{
+  "banks": [
+    {
+      "id": "jpmorgan",
+      "name": "JPMorgan Chase",
+      "bic": "CHASUS33",
+      "logoUrl": null,
+      "status": "approved",
+      "applicationId": "apl_000000000000000005",
+      "accountOpening": "now",
+      "currencies": [
+        { "code": "USD", "institution": "jpmorgan" }
+      ]
+    }
+  ]
+}
+```
+
+`status` on jokin seuraavista:
+
+- `approved`: pankissa oleva valmis hakemus kattaa tämän muunnelman.
+- `pending`: pankissa oleva hakemus on pyytänyt sitä, eikä pankki ole vielä hyväksynyt sitä.
+- `refused`: pankki hylkäsi asiakkaan.
+- `not_requested`: mikään pankissa oleva hakemus ei pyydä sitä. Kykypyyntö voi valita tämän pankin.
+- `not_offered`: pankki ei hyväksy tätä asiakasta tälle muunnelmalle.
+
+`applicationId` nimeää hakemuksen, joka määrittää `status`-arvon, tai on `null`. `accountOpening` kertoo, mitä tämän pankin nimeävä [luodun tilin pyyntö](/fi/integration/issue-bank-account#choose-the-bank) tekee nyt:
+
+- `now`: pyyntö hyväksytään ja tili luodaan.
+- `after_approval`: pyyntö hyväksytään `allowPending: true` -arvolla, ja se odottaa pankin hyväksyntää.
+- `application`: pyydä ensin kyky niin, että tämä pankki on `institutions`-kentässä.
+- `none`: tässä pankissa ei nyt hyväksytä tilipyyntöjä.
+
+Arvoilla `now` ja `after_approval` `currencies` luettelee vain valuutat, joissa pyyntö hyväksytään. Siksi valuutta, jossa asiakkaalla on jo tili tässä pankissa, jätetään pois. Muuten se luettelee jokaisen valuutan, jossa pankki avaa tämän muunnelman. Jokainen kohde nimeää lähetettävän `institution`-arvon, kuten `institutions[].currencies`-kentässä.
+
+Päätä pankin tilinavauksen tarjoamisesta pelkästään `accountOpening`-kentän perusteella. `institutions` vastaa eri kysymykseen: minne uusi kykypyyntö voi mennä. Se voi luetella vain yhden oletuspankin, vaikka toinen pankki on jo hyväksynyt asiakkaan.
+
 ### Jaetut ja nimelliset tilityypit {#pooled-vs-named-account-types}
 
 Pankkikykyjä on kahta muunnelmaa, jotka koodataan `accountType`-kenttään ja kyky-ID:n loppuliitteeseen (esimerkiksi `ach_pooled`, `wire_named`):
@@ -130,6 +174,8 @@ curl --request POST \
 ```
 
 Käytä eksplisiittistä `institutions`-taulukkoa vain, kun sinun täytyy valita tuettu-kykyvastauksen palauttamista ID:istä.
+
+Jos haluat pyytää pääsyä luotuun tiliin pankissa, joka palvelee samalla kyvyllä myös siirtoja, kuten NVIO Pagos kyvyllä `spei_pooled`, lisää `"operation": "issued_account"` `institutions`-kentän viereen. Pyyntö, jossa on `operation` mutta ei `institutions`-kenttää, tai jossa on pankki, joka ei avaa tilejä tälle kyvylle, palauttaa `400 validation_error`.
 
 Tallenna `data.status` muuttujaan `CAPABILITY_STATUS`, `data.accountProvisioning` muuttujaan `ACCOUNT_PROVISIONING_STATUS`, `data.openTaskIds` muuttujaan `OPEN_TASK_IDS` ja kukin `data.applications[].id` muuttujaan `APPLICATION_IDS`.
 
@@ -349,7 +395,7 @@ Tuonti täyttää vain `coveredRequirementIds`-kentässä luetellut vaatimukset:
 | --- | --- | --- |
 | `409` | `verification_already_started` | Tällä asiakkaalla on jo käynnissä oleva tai valmistunut vahvistus Swipeluxissa, tai tuonti on jo käynnissä, esimerkiksi koska asiakas avasi isännöidyn linkin. Älä yritä uudelleen. Jatka olemassa olevan istunnon kautta. |
 | `409` | `verification_session_not_allowed` | Tehtävä tai istunto ei kelpaa tuontiin. Älä yritä uudelleen. Lue tehtävä ja käytä sen tarjoamia menetelmiä. |
-| `422` | `share_token_rejected` | Henkilöllisyyden vahvistuspalvelun tarjoaja hylkäsi tunnuksen, esimerkiksi koska se oli vanhentunut, jo käytetty tai myönnetty toiselle vastaanottajalle. Luo Swipeluxille uusi tunnus ja yritä uudelleen uudella `Idempotency-Key`-arvolla. |
+| `422` | `share_token_rejected` | Henkilöllisyyden vahvistuspalvelun tarjoaja hylkäsi tunnuksen. Lue syy ja seuraava vaihe `rejectionReason`-kentästä ohjeen [`share_token_rejected`](/integration/errors#share-token-rejected) avulla. Lähetä jokainen uusi pyyntö uudella `Idempotency-Key`-arvolla. |
 | `503` | `kyc_provider_unavailable` | Kun arvo on `retryable: true`, Swipelux ei ollut vielä lähettänyt tunnusta. Yritä uudelleen viiveen jälkeen. Kun arvo on `retryable: false`, tuonti on voinut tapahtua, mutta sitä ei voitu vahvistaa. Älä lähetä tunnusta uudelleen. Jatka istunnon isännöidyn linkin kautta. |
 
 ### Lataa dokumentteja {#upload-documents}
@@ -369,6 +415,12 @@ curl --request POST \
 Tallenna palautettu `data.id` muuttujaan `DOCUMENT_ID` ennen kuin lähetät siihen viittaavan vastauksen.
 
 Jokainen v3-asiakirjaresurssi sisältää kentän `contentSha256`, tallennetun tiedoston SHA-256-tiivisteen muodossa `sha256:` ja sen perässä heksadesimaalinen tiiviste pienillä kirjaimilla. Kaksi asiakirjaa, joilla on sama tiiviste, ovat tavu tavulta identtisiä. Jos haluat tarkistaa, onko asiakas jo ladannut tiedoston, esimerkiksi tiedoston, jonka tarkistaja pyysi korvaamaan, laske sen SHA-256 ennen lataamista ja vertaa sitä niiden asiakirjojen `contentSha256`-arvoon, joihin aiemman lähetyksen vastaukset viittaavat kentässä `documentIds`. Kenttä on `null` asiakirjoille, jotka tallennettiin ennen kuin Swipelux alkoi tallentaa tiivisteitä.
+
+Asiakirjavastauksen on sisällettävä vähintään yksi tiedosto, jota ei ole jo palautettu kyseiselle pyynnölle. Kun jokainen vastauksen tiedosto on palautettu aiemmassa tarkistuksessa, Swipelux hylkää vastauksen koodilla `documents_already_returned`. Voit lähettää aiemmat tiedostot uudelleen yhdessä uuden kanssa. Jos tiedosto palautettiin vahingossa, lataa se uudelleen saadaksesi uuden asiakirjatunnuksen. Tarkistaja näkee edelleen aiemman päätöksen.
+
+Jotkin asiakirjapyynnöt rajoittavat tiedostokokoa. `request.constraints.maxSizeBytes` rajoittaa jokaista tiedostoa. `request.constraints.maxTotalSizeBytes` rajoittaa yhden vastauksen kaikkien tiedostojen yhteiskokoa. Kun tiedostot yhdessä ylittävät sen, Swipelux hylkää vastauksen virheellä `400 validation_error` ja osoittimella vastauksen `documentIds`-kenttään. Pienennä tiedostoja ja sisällytä asiakirjan jokainen vaadittu puoli.
+
+Tarkista myöntäjämaa ennen kuin lataat ajokortin. Jos pyyntö sisältää kentän `request.constraints.driversLicenseIssuingCountries`, käytä ajokorttia, joka on myönnetty jossakin luetelluista maista, ja lähetä sen kaksikirjaiminen maakoodi `issuingCountry`-arvona kentässä `documentMetadata`. Jos ajokortti ei kelpaa, valitse toinen hyväksytty asiakirjatyyppi.
 
 Noutaaksesi tallennetun tiedoston myöhemmin kutsu [`GET /v3/customers/{customerId}/documents/{documentId}/download`](/api-reference/documents/get-v3-customers-by-customer-id-documents-by-document-id-download) -päätepistettä. Swipelux palauttaa `url`-arvon, joka lataa tiedoston liitteenä ja vanhenee tunnin kuluttua. Arkistoidut dokumentit palauttavat `404`-virheen.
 
@@ -400,9 +452,11 @@ JSON
 
 Ota jokainen vaatimuksen ID ja vastaustyyppi uusimmasta tehtävästä. Jos API ilmoittaa, että tehtävä on muuttunut, hae se uudelleen ja rakenna lähetys uuden version pohjalta.
 
+Jos haluat antaa Swipeluxin tarkistajalle taustatietoja, esimerkiksi miksi asiakirja ei täysin vastaa pyyntöä, lisää valinnainen ylätason `note`, jonka pituus on enintään 1000 merkkiä. Swipelux poistaa alussa ja lopussa olevat välilyönnit ja käsittelee tyhjän huomautuksen puuttuvana. Huomautus, joka sisältää linkin Swipeluxin lomakkeeseen, palauttaa `400`. Vain Swipeluxin tarkistajat lukevat huomautuksen. Lähetyksen tai tehtävän luvut eivät palauta sitä, eivätkä webhookit sisällä sitä.
+
 #### Säilytä kelvolliset vastaukset `allowPartial`-kentällä {#keep-valid-answers-with-allowpartial}
 
-Oletuksena yksi hylätty vastaus saa koko pyynnön epäonnistumaan, eikä Swipelux tallenna mitään. Vastaus on `400 validation_error`, `400 invalid_document_reference` tai `409 absence_conflicts_with_profile`. Lisää `"allowPartial": true`, kun haluat Swipeluxin tallentavan kelvolliset vastaukset ja hylkäävän vain virheelliset:
+Oletuksena yksi hylätty vastaus saa koko pyynnön epäonnistumaan, eikä Swipelux tallenna mitään. Vastaus on `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` tai `409 absence_conflicts_with_profile`. Lisää `"allowPartial": true`, kun haluat Swipeluxin tallentavan kelvolliset vastaukset ja hylkäävän vain virheelliset:
 
 ```json Partial submission request
 {
@@ -438,6 +492,7 @@ Jokaisella hylätyllä vastauksella on yksi näistä koodeista:
 | `invalid` | Vastaus ei vastaa pyynnön muotoa, formaattia tai rajoituksia, tai asiakasprofiili ei hyväksy arvoa. |
 | `absence_conflicts_with_profile` | Puuttumisvastaus lähetettiin arvolle, joka profiilissa on. |
 | `invalid_document_reference` | Viitattua asiakirjaa ei voi käyttää tälle asiakkaalle ja tälle pyynnölle. |
+| `documents_already_returned` | Jokainen asiakirjavastauksen tiedosto on jo palautettu tälle pyynnölle. Lähetä uusi tiedosto yksin tai aiempien kanssa. |
 | `depends_on_refused_answer` | Vastaus on itsessään kelvollinen, mutta se arvioidaan yhdessä hylätyn vastauksen kanssa. Ehdollinen vastaus ja sitä ohjaava vastaus säilytetään tai hylätään yhdessä. |
 
 Koodeja voidaan lisätä. Käsittele tuntematon koodi arvona `invalid`. `message` ei koskaan toista lähetettyä arvoa.
@@ -463,6 +518,8 @@ curl --request POST \
 ```
 
 Swipelux palauttaa `200` ja lähetyksen kentässä `data`. Sen `outcome` muuttuu arvoon `withdrawn`, sen vastaukset palaavat tilaan `action_required` ilman `reviewFeedback`-kenttää, ja seuraava lähetys aloittaa uuden `remediationRound`-kierroksen. Jo hyväksytyt vaatimukset ja asiakasprofiili pysyvät ennallaan. Vastaukset, jotka Swipelux täytti profiilista tai tallennetuista tiedostoista, pysyvät tarkistettavina. Voit peruuttaa niin monta kertaa kuin tarvitset. Lue tehtävä uudelleen ja lähetä sitten korjatut vastaukset.
+
+Jotkin tehtävät pyytävät vain tietoja, jotka puuttuivat pankin hakemuksesta. Jos pankki on sittemmin saanut kyseisen hakemuksen, peruutus sulkee tehtävän sen sijaan, että se palauttaisi vastaukset. Tehtävä muuttuu tilaan `canceled`, tai `satisfied`, jos siinä on hyväksytty vastaus, ja uusi lähetys palauttaa `409 task_changed` sekä tehtävän `currentStatus`-arvon.
 
 Swipelux hylkää peruutuksen näissä tapauksissa:
 
@@ -496,6 +553,20 @@ Vaatimus johdetaan nykyisestä liittyvien osapuolten luettelosta, joten et yleen
 - Voit myös viitata kelvolliseen osapuoleen eksplisiittisesti `resource_reference`-vastauksella, joka sisältää sen `relatedPartyId`:n.
 - Vaatimus pysyy listattuna nykyisessä tehtävässä sen täyttymisen jälkeen. Kun muita avoimia velvoitteita ei ole, tehtävä siirtyy tilaan `satisfied`.
 - Viimeisen kelvollisen osapuolen arkistointi tai sen kelpuuttaneiden faktojen poistaminen avaa vaatimuksen uudelleen, myös sen jälkeen, kun tehtävä oli `satisfied`.
+
+Jotkin pankit edellyttävät myös johtajaa. Kun yhdelläkään asiakkaan liittyvällä osapuolella ei ole roolia `director` tai `control_person`, yrityksen intake-tehtävä sisältää toisen `resource_reference`-vaatimuksen avaimella `director`:
+
+```json Director requirement
+{
+  "type": "resource_reference",
+  "prompt": "Add or select a director, or another person who manages the business.",
+  "required": true,
+  "resourceType": "related_party",
+  "qualification": "control_person"
+}
+```
+
+`person`-tyyppinen liittyvä osapuoli, jolla on jompikumpi rooli, täyttää sen, ja siihen sovelletaan samoja sääntöjä kuin edunsaajavaatimukseen. Näissä pankeissa edunsaaja, joka on ilmoitettu ilman omistusprosenttia, saa omaan tehtäväänsä `profile`-vaatimuksen kohteelle `/ownership`. Vastaa siihen hänen omistusprosentillaan.
 
 ## Jatka, kun kyky on valmis {#continue-when-the-capability-is-ready}
 

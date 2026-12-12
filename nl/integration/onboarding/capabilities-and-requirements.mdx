@@ -35,6 +35,8 @@ curl --request GET \
 
 Kies een response-entry die overeenkomt met de beoogde `directions`, `method` en `accountType`. Ga alleen verder wanneer `availability` gelijk is aan `available` of `beta` en `eligibility.eligible` gelijk is aan `true`. Als er `institutions` worden geretourneerd, selecteer je alleen een ID uit die respons.
 
+Om een bank-destination aan te maken, zoek je het `type` ervan in de `destinationTypes` van een capability. Zo vermeldt `ach_pooled` `ach`, en vermeldt `pix_pooled` `pix` en `pix_safe`. Minstens één capability die het type vermeldt moet `ready` zijn, anders retourneert [`POST /v3/customers/{customerId}/recipients/{recipientId}/destinations`](/api-reference/recipients/post-v3-customers-by-customer-id-recipients-by-recipient-id-destinations) `409 rail_not_ready`. Wallet-destinations hebben geen capability nodig. Een lege lijst betekent dat de capability geen bank-destinationtypes ontgrendelt.
+
 Elke institution-entry bevat een `logoUrl` en een `isDefault`-vlag. Gebruik `logoUrl` om het logo van de bank te tonen in een UI voor bankselectie, en toon je eigen generieke bankicoon wanneer het `null` is. `isDefault` geldt alleen voor deze klant en capability, niet globaal voor de institution. [`GET /v3/institutions`](/api-reference/institutions/get-v3-institutions) retourneert dezelfde nullable `logoUrl`. Institution-ID's zijn opaque, dus verwerk nieuwe ID's zonder codewijzigingen.
 
 ```json Institution entry
@@ -55,7 +57,7 @@ Elke institution-entry bevat een `logoUrl` en een `isDefault`-vlag. Gebruik `log
 }
 ```
 
-Voor elke benoemde capability vermeldt elk institutie-item ook `currencies`. Elk element geeft een valuta-`code` die een uitgegeven rekening kan ontvangen en de `institution` die je stuurt wanneer je [die rekening opent](/nl/integration/issue-bank-account#choose-the-bank). `ach_named`, `wire_named` en `rtp_named` vermelden USD. `sepa_named` vermeldt EUR, `faster_payments_named` vermeldt GBP en `ipp_named` vermeldt AED. `swift_named` vermeldt elke valuta waarin de bank SWIFT-rekeningen uitgeeft. Een valuta kan een andere institutie noemen dan het item zelf. Zo noemen niet-USD-SWIFT-valuta's bij `lead_bank` `bmo`. Gepoolde capabilities laten `currencies` weg.
+Bij benoemde capabilities vermeldt `institutions[].currencies` de valuta-`code` en de `institution` die je stuurt wanneer je [een rekening opent](/nl/integration/issue-bank-account#choose-the-bank). De institutie kan per valuta verschillen. Zo noemen niet-USD-SWIFT-valuta's bij `lead_bank` `bmo`. Een lege lijst betekent dat deze bank voor deze variant geen aparte rekening opent. Pooled capabilities laten dit veld weg bij `institutions`.
 
 Voor `swift_named` bepaalt de bank welke van deze valuta's elke klant kan openen. Een rekening in een valuta die de bank deze klant niet aanbiedt, eindigt als `rejected` met `statusReason.code: currency_unavailable`.
 
@@ -103,6 +105,48 @@ Huidige redencodes:
 
 Verwerk onbekende codes zonder codewijzigingen, want Swipelux kan nieuwe codes toevoegen. Een bank verschijnt nooit in zowel `institutions` als `unavailableInstitutions`. `unavailableInstitutions` is altijd aanwezig en is `[]` bij pooled entries en entries die geen bank zijn. Een bank die in geen van beide lijsten staat, is weggelaten om een reden die niets met deze klant te maken heeft. Een onbeschikbare bank noemen in een capability-aanvraag retourneert nog steeds [`422 capability_institutions_unsupported`](/integration/errors#capability-institutions-unsupported).
 
+### Controleer waar een rekening kan worden geopend {#check-where-an-account-can-open}
+
+Lees `banks` om te weten waar deze klant een rekening kan openen. Bij named capabilities bevat het de banken in `institutions` en `unavailableInstitutions`, plus banken waar de klant een application voor deze variant heeft. Ook bij gezamenlijke rekeningen kunnen er banken in de lijst staan. Een bank die alleen payouts afhandelt, heeft `accountOpening: "none"` en een lege `currencies`-lijst. Een lege `banks`-lijst geeft je geen bank om te selecteren voor het openen van een rekening. Elke bank bevat `id`, `name`, `bic`, `logoUrl` en de status van de klant bij die bank.
+
+```json Bank entry
+{
+  "banks": [
+    {
+      "id": "jpmorgan",
+      "name": "JPMorgan Chase",
+      "bic": "CHASUS33",
+      "logoUrl": null,
+      "status": "approved",
+      "applicationId": "apl_000000000000000005",
+      "accountOpening": "now",
+      "currencies": [
+        { "code": "USD", "institution": "jpmorgan" }
+      ]
+    }
+  ]
+}
+```
+
+`status` is een van de volgende waarden:
+
+- `approved`: een ready application bij de bank dekt deze variant.
+- `pending`: een application bij de bank heeft deze aangevraagd en de bank heeft die nog niet goedgekeurd.
+- `refused`: de bank heeft de klant afgewezen.
+- `not_requested`: geen application bij de bank vraagt deze aan. Een capability-aanvraag kan deze bank selecteren.
+- `not_offered`: de bank accepteert deze klant niet voor deze variant.
+
+`applicationId` noemt de application die `status` bepaalt, of is `null`. `accountOpening` vertelt je wat een [aanvraag voor een uitgegeven rekening](/nl/integration/issue-bank-account#choose-the-bank) die deze bank noemt nu doet:
+
+- `now`: de aanvraag wordt geaccepteerd en de rekening wordt uitgegeven.
+- `after_approval`: de aanvraag wordt geaccepteerd met `allowPending: true` en wacht op goedkeuring van de bank.
+- `application`: vraag eerst de capability aan met deze bank in `institutions`.
+- `none`: bij deze bank wordt nu geen rekeningaanvraag geaccepteerd.
+
+Bij `now` en `after_approval` vermeldt `currencies` alleen de valuta's waarin een aanvraag wordt geaccepteerd. Een valuta waarin de klant al een rekening bij deze bank heeft, ontbreekt dus. In andere gevallen vermeldt het elke valuta waarin de bank deze variant opent. Elk element noemt de `institution` die je stuurt, zoals in `institutions[].currencies`.
+
+Bepaal alleen op basis van `accountOpening` of je rekeningopening bij een bank aanbiedt. `institutions` beantwoordt een andere vraag: waar een nieuwe capability-aanvraag naartoe kan. Het kan één standaardbank vermelden terwijl een andere bank de klant al heeft goedgekeurd.
+
 ### Pooled vs named accounttypes {#pooled-vs-named-account-types}
 
 Bank-capabilities komen in twee varianten, gecodeerd in het `accountType`-veld en de capability-ID-suffix (bijvoorbeeld `ach_pooled`, `wire_named`):
@@ -130,6 +174,8 @@ curl --request POST \
 ```
 
 Gebruik alleen een expliciete `institutions`-array wanneer je moet kiezen uit ID's die de supported-capability-respons heeft geretourneerd.
+
+Om toegang aan te vragen voor een uitgegeven rekening bij een bank die op dezelfde capability ook transfers verwerkt, zoals NVIO Pagos op `spei_pooled`, voeg je `"operation": "issued_account"` toe naast `institutions`. Een verzoek met `operation` en zonder `institutions`, of met een bank die voor deze capability geen rekeningen opent, retourneert `400 validation_error`.
 
 Bewaar `data.status` als `CAPABILITY_STATUS`, `data.accountProvisioning` als `ACCOUNT_PROVISIONING_STATUS`, `data.openTaskIds` als `OPEN_TASK_IDS` en elke `data.applications[].id` in `APPLICATION_IDS`.
 
@@ -349,7 +395,7 @@ De import vult alleen de vereisten in `coveredRequirementIds` in: het ID-documen
 | --- | --- | --- |
 | `409` | `verification_already_started` | Deze klant heeft al een verificatie die loopt of voltooid is bij Swipelux, of er loopt al een import, bijvoorbeeld omdat de klant een gehoste link heeft geopend. Probeer het niet opnieuw. Ga verder via de bestaande sessie. |
 | `409` | `verification_session_not_allowed` | De taak of sessie komt niet in aanmerking voor import. Probeer het niet opnieuw. Lees de taak en gebruik de methoden die deze aanbiedt. |
-| `422` | `share_token_rejected` | De provider voor identiteitsverificatie heeft de token geweigerd, bijvoorbeeld omdat deze is verlopen, al is gebruikt of voor een andere ontvanger is uitgegeven. Genereer een nieuwe token voor Swipelux en probeer het opnieuw met een nieuwe `Idempotency-Key`. |
+| `422` | `share_token_rejected` | De provider voor identiteitsverificatie heeft de token geweigerd. Lees `rejectionReason` voor de oorzaak en de volgende stap in [`share_token_rejected`](/integration/errors#share-token-rejected). Stuur elk nieuw verzoek met een nieuwe `Idempotency-Key`. |
 | `503` | `kyc_provider_unavailable` | Met `retryable: true` had Swipelux de token nog niet verzonden. Probeer het na enige tijd opnieuw. Met `retryable: false` heeft de import mogelijk plaatsgevonden, maar kon deze niet worden bevestigd. Verstuur de token niet opnieuw. Ga verder via de gehoste link van de sessie. |
 
 ### Documenten uploaden {#upload-documents}
@@ -369,6 +415,12 @@ curl --request POST \
 Bewaar de geretourneerde `data.id` als `DOCUMENT_ID` voordat je het antwoord indient dat ernaar verwijst.
 
 Elke v3-documentresource bevat `contentSha256`, de SHA-256-hash van het opgeslagen bestand als `sha256:` gevolgd door de hexadecimale hash in kleine letters. Twee documenten met dezelfde hash zijn byte-identiek. Om te controleren of een bestand al door de klant is geüpload, bijvoorbeeld een bestand dat een beoordelaar wilde laten vervangen, bereken je de SHA-256 vóór het uploaden en vergelijk je die met `contentSha256` van de documenten waarnaar de antwoorden van de eerdere submission verwijzen in `documentIds`. Het veld is `null` voor documenten die zijn opgeslagen voordat Swipelux hashes vastlegde.
+
+Een documentantwoord moet ten minste één bestand bevatten dat nog niet is teruggestuurd voor dat verzoek. Wanneer elk bestand in het antwoord bij een eerdere beoordeling is teruggestuurd, weigert Swipelux het antwoord met `documents_already_returned`. Je kunt eerdere bestanden samen met een nieuw bestand opnieuw versturen. Als een bestand per vergissing is teruggestuurd, upload het dan opnieuw om een nieuwe document-ID te krijgen. De beoordelaar ziet nog steeds de eerdere beslissing.
+
+Sommige documentverzoeken beperken de bestandsgrootte. `request.constraints.maxSizeBytes` begrenst elk bestand. `request.constraints.maxTotalSizeBytes` begrenst de totale grootte van alle bestanden in één antwoord. Wanneer de bestanden samen die grens overschrijden, weigert Swipelux het antwoord met `400 validation_error` en een pointer naar de `documentIds` van dat antwoord. Verklein de bestanden en voeg elke vereiste zijde van het document toe.
+
+Controleer het land van afgifte voordat je een rijbewijs uploadt. Als het verzoek `request.constraints.driversLicenseIssuingCountries` bevat, gebruik dan een rijbewijs dat is afgegeven in een van de vermelde landen en stuur de landcode van twee letters als `issuingCountry` in `documentMetadata`. Als het rijbewijs niet in aanmerking komt, kies dan een ander geaccepteerd documenttype.
 
 Om een opgeslagen bestand later op te halen, roep je [`GET /v3/customers/{customerId}/documents/{documentId}/download`](/api-reference/documents/get-v3-customers-by-customer-id-documents-by-document-id-download) aan. Swipelux retourneert een `url` die het bestand als bijlage downloadt en na één uur verloopt. Gearchiveerde documenten retourneren `404`.
 
@@ -400,9 +452,11 @@ JSON
 
 Neem elke requirement-ID en elk antwoordtype uit de nieuwste taak. Als de API meldt dat de taak is gewijzigd, refetch je hem en bouw je de submission opnieuw op vanuit de nieuwe revisie.
 
+Om de beoordelaar van Swipelux context te geven, bijvoorbeeld waarom een document niet precies overeenkomt met het verzoek, voeg je een optionele `note` op het hoogste niveau van maximaal 1000 tekens toe. Swipelux verwijdert witruimte aan het begin en einde en behandelt een lege notitie als afwezig. Een notitie met een link naar een Swipelux-formulier retourneert `400`. Alleen beoordelaars van Swipelux lezen de notitie. Reads van de submission of taak retourneren haar niet, en webhooks bevatten haar niet.
+
 #### Behoud geldige antwoorden met `allowPartial` {#keep-valid-answers-with-allowpartial}
 
-Standaard laat één geweigerd antwoord het hele request mislukken en slaat Swipelux niets op. Het antwoord is `400 validation_error`, `400 invalid_document_reference` of `409 absence_conflicts_with_profile`. Voeg `"allowPartial": true` toe wanneer je wilt dat Swipelux de geldige antwoorden opslaat en alleen de ongeldige weigert:
+Standaard laat één geweigerd antwoord het hele request mislukken en slaat Swipelux niets op. Het antwoord is `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` of `409 absence_conflicts_with_profile`. Voeg `"allowPartial": true` toe wanneer je wilt dat Swipelux de geldige antwoorden opslaat en alleen de ongeldige weigert:
 
 ```json Partial submission request
 {
@@ -438,6 +492,7 @@ Elk geweigerd antwoord heeft een van deze codes:
 | `invalid` | Het antwoord voldoet niet aan de vorm, het formaat of de beperkingen van het verzoek, of het klantprofiel accepteert de waarde niet. |
 | `absence_conflicts_with_profile` | Er is een afwezigheid verstuurd voor een waarde die het profiel bevat. |
 | `invalid_document_reference` | Een gerefereerd document kan niet worden gebruikt voor deze klant en dit verzoek. |
+| `documents_already_returned` | Elk bestand in het documentantwoord is al teruggestuurd voor dit verzoek. Stuur een nieuw bestand, alleen of met eerdere bestanden. |
 | `depends_on_refused_answer` | Het antwoord is op zichzelf geldig, maar wordt samen met een geweigerd antwoord beoordeeld. Een voorwaardelijk antwoord en het antwoord dat het bepaalt, worden samen behouden of geweigerd. |
 
 Er kunnen meer codes bijkomen. Behandel een onbekende code als `invalid`. `message` herhaalt nooit de ingediende waarde.
@@ -463,6 +518,8 @@ curl --request POST \
 ```
 
 Swipelux retourneert `200` met de submission in `data`. Het `outcome` wordt `withdrawn`, de antwoorden keren terug naar `action_required` zonder `reviewFeedback`, en de volgende submission start een nieuwe `remediationRound`. Al geaccepteerde requirements en het klantprofiel blijven ongewijzigd. Antwoorden die Swipelux heeft ingevuld vanuit het profiel of vanuit bekende bestanden, blijven in beoordeling. Je kunt zo vaak intrekken als nodig is. Lees de task opnieuw en dien daarna gecorrigeerde antwoorden in.
+
+Sommige taken vragen alleen gegevens die in de application bij een bank ontbraken. Als de bank die application inmiddels heeft ontvangen, sluit de intrekking de taak in plaats van de antwoorden terug te zetten. De taak wordt `canceled`, of `satisfied` als deze een geaccepteerd antwoord bevat, en een nieuwe submission retourneert `409 task_changed` met de `currentStatus` van de taak.
 
 Swipelux weigert een intrekking in deze gevallen:
 
@@ -496,6 +553,20 @@ De vereiste wordt afgeleid uit het huidige related-party bestand, dus je beantwo
 - Je kunt ook expliciet naar een kwalificerende party verwijzen met een `resource_reference` antwoord dat de bijbehorende `relatedPartyId` bevat.
 - De vereiste blijft in de huidige taak vermeld nadat eraan is voldaan. Wanneer geen andere verplichting meer openstaat, wordt de taak `satisfied`.
 - Het archiveren van de laatste kwalificerende party, of het verwijderen van de facts die hem kwalificeerden, heropent de vereiste, zelfs nadat de taak `satisfied` was.
+
+Sommige banken vereisen ook een bestuurder. Wanneer geen enkele related party van de klant de rol `director` of `control_person` heeft, bevat de zakelijke intake-taak een tweede `resource_reference` vereiste met de sleutel `director`:
+
+```json Director requirement
+{
+  "type": "resource_reference",
+  "prompt": "Add or select a director, or another person who manages the business.",
+  "required": true,
+  "resourceType": "related_party",
+  "qualification": "control_person"
+}
+```
+
+Een `person` related party met een van beide rollen voldoet eraan, en dezelfde regels gelden als voor de UBO-vereiste. Bij deze banken krijgt een UBO die zonder percentage is opgegeven een `profile` vereiste voor `/ownership` in zijn eigen taak. Beantwoord die met zijn eigendomspercentage.
 
 ## Ga verder wanneer de capability ready is {#continue-when-the-capability-is-ready}
 

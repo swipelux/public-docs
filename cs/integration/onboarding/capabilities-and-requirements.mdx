@@ -35,6 +35,8 @@ curl --request GET \
 
 Vyberte položku odpovědi, která odpovídá zamýšleným `directions`, `method` a `accountType`. Pokračujte jen tehdy, když `availability` je `available` nebo `beta` a `eligibility.eligible` je `true`. Pokud jsou vráceny `institutions`, vyberte pouze ID z této odpovědi.
 
+Chcete-li vytvořit bankovní cíl, najděte jeho `type` v `destinationTypes` dané capability. Například `ach_pooled` uvádí `ach` a `pix_pooled` uvádí `pix` a `pix_safe`. Alespoň jedna capability, která daný typ uvádí, musí být `ready`, jinak [`POST /v3/customers/{customerId}/recipients/{recipientId}/destinations`](/api-reference/recipients/post-v3-customers-by-customer-id-recipients-by-recipient-id-destinations) vrátí `409 rail_not_ready`. Cíle typu peněženka žádnou capability nepotřebují. Prázdný seznam znamená, že capability neodemyká žádné typy bankovních cílů.
+
 Každá položka instituce obsahuje `logoUrl` a příznak `isDefault`. Pomocí `logoUrl` zobrazte logo banky v rozhraní pro výběr banky, a když je `null`, vykreslete vlastní obecnou ikonu banky. `isDefault` platí pouze pro tohoto zákazníka a tuto capability, nikoli pro instituci globálně. [`GET /v3/institutions`](/api-reference/institutions/get-v3-institutions) vrací stejné `logoUrl`, které může být `null`. ID institucí jsou neprůhledná, proto nová ID zpracovávejte bez změn kódu.
 
 ```json Institution entry
@@ -55,7 +57,7 @@ Každá položka instituce obsahuje `logoUrl` a příznak `isDefault`. Pomocí `
 }
 ```
 
-U každé pojmenované capability uvádí každá položka instituce také `currencies`. Každá položka udává `code` měny, kterou může vydaný účet přijímat, a `institution`, kterou odešlete, když [tento účet otevřete](/cs/integration/issue-bank-account#choose-the-bank). `ach_named`, `wire_named` a `rtp_named` uvádějí USD. `sepa_named` uvádí EUR, `faster_payments_named` uvádí GBP a `ipp_named` uvádí AED. `swift_named` uvádí každou měnu, ve které banka vydává účty SWIFT. Měna může uvádět jinou instituci než samotná položka. Například měny SWIFT jiné než USD u `lead_bank` uvádějí `bmo`. Sdružené capabilities `currencies` vynechávají.
+U pojmenovaných capabilities uvádí `institutions[].currencies` `code` měny a `institution`, kterou odešlete, když [otevřete účet](/cs/integration/issue-bank-account#choose-the-bank). Instituce se může lišit podle měny. Například měny SWIFT jiné než USD u `lead_bank` uvádějí `bmo`. Prázdný seznam znamená, že tato banka pro tuto variantu neotevírá samostatný účet. Sdružené capabilities toto pole u `institutions` vynechávají.
 
 U `swift_named` banka rozhoduje, které z těchto měn může každý zákazník otevřít. Účet v měně, kterou banka tomuto zákazníkovi nenabízí, skončí jako `rejected` s `statusReason.code: currency_unavailable`.
 
@@ -103,6 +105,48 @@ Aktuální kódy důvodů:
 
 Neznámé kódy zpracujte bez změn v kódu, protože Swipelux může přidávat nové kódy. Banka se nikdy neobjeví zároveň v `institutions` i v `unavailableInstitutions`. `unavailableInstitutions` je vždy přítomno a u sdružených a nebankovních položek je `[]`. Banka, která není v žádném ze seznamů, je vynechána z důvodu, který s tímto zákazníkem nesouvisí. Uvedení nedostupné banky v žádosti o capability stále vrací [`422 capability_institutions_unsupported`](/integration/errors#capability-institutions-unsupported).
 
+### Ověřte, kde lze otevřít účet {#check-where-an-account-can-open}
+
+Z `banks` zjistíte, kde si tento zákazník může otevřít účet. U pojmenovaných capabilities obsahuje banky z `institutions` a `unavailableInstitutions` a navíc banky, u kterých má zákazník aplikaci pro tuto variantu. Seznam bank mohou obsahovat i sdílené varianty. Banka, která zpracovává pouze výplaty, má `accountOpening: "none"` a prázdný seznam `currencies`. Prázdný seznam `banks` vám pro otevření účtu nenabízí žádnou banku k výběru. Každá banka obsahuje `id`, `name`, `bic`, `logoUrl` a postavení zákazníka u této banky.
+
+```json Bank entry
+{
+  "banks": [
+    {
+      "id": "jpmorgan",
+      "name": "JPMorgan Chase",
+      "bic": "CHASUS33",
+      "logoUrl": null,
+      "status": "approved",
+      "applicationId": "apl_000000000000000005",
+      "accountOpening": "now",
+      "currencies": [
+        { "code": "USD", "institution": "jpmorgan" }
+      ]
+    }
+  ]
+}
+```
+
+`status` má jednu z těchto hodnot:
+
+- `approved`: tuto variantu pokrývá připravená aplikace u banky.
+- `pending`: aplikace u banky o ni požádala a banka ji zatím neschválila.
+- `refused`: banka zákazníka odmítla.
+- `not_requested`: žádná aplikace u banky o ni nežádá. Žádost o capability může tuto banku vybrat.
+- `not_offered`: banka tohoto zákazníka pro tuto variantu nepřijímá.
+
+`applicationId` uvádí aplikaci, která určuje `status`, nebo je `null`. `accountOpening` vám říká, co nyní udělá [požadavek na vydaný účet](/cs/integration/issue-bank-account#choose-the-bank), který uvádí tuto banku:
+
+- `now`: požadavek je přijat a účet je vydán.
+- `after_approval`: požadavek je přijat s `allowPending: true` a čeká na schválení bankou.
+- `application`: nejprve požádejte o capability s touto bankou v `institutions`.
+- `none`: u této banky nyní není přijat žádný požadavek na účet.
+
+U `now` a `after_approval` uvádí `currencies` jen měny, ve kterých je požadavek přijat. Měna, ve které už zákazník u této banky účet má, proto chybí. Jinak uvádí každou měnu, ve které banka tuto variantu otevírá. Každá položka uvádí `institution`, kterou máte odeslat, stejně jako v `institutions[].currencies`.
+
+O tom, zda u banky nabídnout otevření účtu, rozhodujte pouze podle `accountOpening`. `institutions` odpovídá na jinou otázku: kam může směřovat nová žádost o capability. Může uvádět jedinou výchozí banku, zatímco jiná banka už zákazníka schválila.
+
 ### Sdružené vs. pojmenované typy účtů {#pooled-vs-named-account-types}
 
 Bankovní capabilities přicházejí ve dvou variantách, kódovaných jako pole `accountType` a přípona ID capability (například `ach_pooled`, `wire_named`):
@@ -130,6 +174,8 @@ curl --request POST \
 ```
 
 Explicitní pole `institutions` používejte pouze tehdy, když potřebujete vybrat z ID vrácených v odpovědi na podporované capabilities.
+
+Chcete-li požádat o přístup pro vydaný účet u banky, která v rámci stejné capability obsluhuje i převody, například NVIO Pagos u `spei_pooled`, přidejte `"operation": "issued_account"` vedle `institutions`. Požadavek s `operation` bez `institutions`, nebo s bankou, která pro tuto capability neotevírá účty, vrátí `400 validation_error`.
 
 Uložte `data.status` jako `CAPABILITY_STATUS`, `data.accountProvisioning` jako `ACCOUNT_PROVISIONING_STATUS`, `data.openTaskIds` jako `OPEN_TASK_IDS` a každé `data.applications[].id` do `APPLICATION_IDS`.
 
@@ -349,7 +395,7 @@ Import splní pouze požadavky uvedené v `coveredRequirementIds`: doklad totož
 | --- | --- | --- |
 | `409` | `verification_already_started` | Tento zákazník již má u Swipelux probíhající nebo dokončené ověření, nebo již probíhá import, například proto, že zákazník otevřel hostovaný odkaz. Neopakujte požadavek. Pokračujte prostřednictvím existující relace. |
 | `409` | `verification_session_not_allowed` | Úkol nebo relace nesplňuje podmínky pro import. Neopakujte požadavek. Přečtěte úkol a použijte způsoby, které nabízí. |
-| `422` | `share_token_rejected` | Poskytovatel ověření identity token odmítl, například proto, že vypršel, byl již použit nebo byl vydán pro jiného příjemce. Vygenerujte pro Swipelux nový token a zopakujte požadavek s novým `Idempotency-Key`. |
+| `422` | `share_token_rejected` | Poskytovatel ověření identity token odmítl. Příčinu a další krok zjistíte z `rejectionReason` v [`share_token_rejected`](/integration/errors#share-token-rejected). Každý nový požadavek odešlete s novým `Idempotency-Key`. |
 | `503` | `kyc_provider_unavailable` | Při `retryable: true` Swipelux token ještě neodeslal. Zopakujte požadavek po určité prodlevě. Při `retryable: false` import mohl proběhnout, ale nepodařilo se ho potvrdit. Token znovu neodesílejte. Pokračujte prostřednictvím hostovaného odkazu relace. |
 
 ### Nahrání dokumentů {#upload-documents}
@@ -369,6 +415,12 @@ curl --request POST \
 Uložte vrácené `data.id` jako `DOCUMENT_ID` předtím, než odešlete odpověď, která na něj odkazuje.
 
 Každý zdroj dokumentu v3 obsahuje `contentSha256`, otisk SHA-256 uloženého souboru ve tvaru `sha256:` následovaném hexadecimálním otiskem malými písmeny. Dva dokumenty se stejným otiskem jsou bajtově identické. Chcete-li ověřit, zda zákazník soubor již nahrál, například soubor, jehož náhradu si vyžádal posuzovatel, vypočítejte před nahráním jeho SHA-256 a porovnejte ho s `contentSha256` u dokumentů, na které odkazují odpovědi předchozího odeslání v `documentIds`. Pole je `null` u dokumentů uložených předtím, než Swipelux začal otisky zaznamenávat.
+
+Odpověď s dokumentem musí obsahovat alespoň jeden soubor, který pro daný požadavek ještě nebyl vrácen. Pokud byl každý soubor v odpovědi vrácen při dřívějším posouzení, Swipelux odpověď odmítne s `documents_already_returned`. Dřívější soubory můžete znovu odeslat spolu s novým. Pokud byl soubor vrácen omylem, nahrajte ho znovu a získáte nové ID dokumentu. Posuzovatel stále vidí dřívější rozhodnutí.
+
+Některé požadavky na dokumenty omezují velikost souborů. `request.constraints.maxSizeBytes` omezuje každý soubor. `request.constraints.maxTotalSizeBytes` omezuje celkovou velikost všech souborů v jedné odpovědi. Když soubory dohromady tento limit překročí, Swipelux odpověď odmítne s `400 validation_error` a ukazatelem na `documentIds` této odpovědi. Zmenšete soubory a zahrňte všechny požadované strany dokumentu.
+
+Před nahráním řidičského průkazu zkontrolujte zemi vydání. Pokud požadavek obsahuje `request.constraints.driversLicenseIssuingCountries`, použijte průkaz vydaný v jedné z uvedených zemí a jeho dvoupísmenný kód země odešlete jako `issuingCountry` v `documentMetadata`. Pokud průkaz nevyhovuje, zvolte jiný přijímaný typ dokumentu.
 
 Pro pozdější načtení uloženého souboru zavolejte [`GET /v3/customers/{customerId}/documents/{documentId}/download`](/api-reference/documents/get-v3-customers-by-customer-id-documents-by-document-id-download). Swipelux vrátí `url`, která stáhne soubor jako přílohu a vyprší po jedné hodině. Archivované dokumenty vracejí `404`.
 
@@ -400,9 +452,11 @@ JSON
 
 Každé ID požadavku a typ odpovědi vezměte z nejnovějšího úkolu. Pokud API oznámí, že se úkol změnil, znovu jej načtěte a rebuildujte odeslání z nové revize.
 
+Chcete-li posuzovateli Swipelux poskytnout kontext, například proč dokument přesně neodpovídá požadavku, přidejte volitelné pole `note` na nejvyšší úrovni o délce až 1000 znaků. Swipelux ořízne úvodní a koncové mezery a prázdnou poznámku považuje za chybějící. Poznámka, která obsahuje odkaz na formulář Swipelux, vrátí `400`. Poznámku čtou pouze posuzovatelé Swipelux. Čtení odeslání ani úkolu ji nevrací a webhooky ji neobsahují.
+
 #### Ponechání platných odpovědí pomocí `allowPartial` {#keep-valid-answers-with-allowpartial}
 
-Ve výchozím nastavení jedna odmítnutá odpověď způsobí selhání celého požadavku a Swipelux nic neuloží. Odpovědí je `400 validation_error`, `400 invalid_document_reference` nebo `409 absence_conflicts_with_profile`. Přidejte `"allowPartial": true`, pokud chcete, aby Swipelux uložil platné odpovědi a odmítl jen ty neplatné:
+Ve výchozím nastavení jedna odmítnutá odpověď způsobí selhání celého požadavku a Swipelux nic neuloží. Odpovědí je `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` nebo `409 absence_conflicts_with_profile`. Přidejte `"allowPartial": true`, pokud chcete, aby Swipelux uložil platné odpovědi a odmítl jen ty neplatné:
 
 ```json Partial submission request
 {
@@ -438,6 +492,7 @@ Každá odmítnutá odpověď má jeden z těchto kódů:
 | `invalid` | Odpověď nesplňuje tvar, formát nebo omezení požadavku, nebo profil zákazníka hodnotu nepřijímá. |
 | `absence_conflicts_with_profile` | Byla odeslána absence pro hodnotu, kterou profil obsahuje. |
 | `invalid_document_reference` | Odkazovaný dokument nelze použít pro tohoto zákazníka a tento požadavek. |
+| `documents_already_returned` | Každý soubor v odpovědi s dokumentem už byl pro tento požadavek vrácen. Odešlete nový soubor, samostatně nebo s dřívějšími. |
 | `depends_on_refused_answer` | Odpověď je sama o sobě platná, ale posuzuje se společně s odmítnutou odpovědí. Podmíněná odpověď a odpověď, která ji řídí, se ponechávají nebo odmítají společně. |
 
 Mohou přibýt další kódy. Neznámý kód považujte za `invalid`. `message` nikdy neopakuje odeslanou hodnotu.
@@ -463,6 +518,8 @@ curl --request POST \
 ```
 
 Swipelux vrátí `200` s odesláním v `data`. Jeho `outcome` se změní na `withdrawn`, jeho odpovědi se vrátí do `action_required` bez `reviewFeedback` a další odeslání zahájí nové `remediationRound`. Již přijaté požadavky a profil zákazníka zůstanou beze změny. Odpovědi, které Swipelux vyplnil z profilu nebo z evidovaných souborů, zůstávají v posuzování. Stáhnout můžete tolikrát, kolikrát potřebujete. Znovu načtěte úkol a poté odešlete opravené odpovědi.
+
+Některé úkoly žádají jen údaje, které chyběly v aplikaci u banky. Pokud banka tuto aplikaci mezitím obdržela, stažení úkol uzavře, místo aby vrátilo odpovědi. Úkol přejde do stavu `canceled`, nebo `satisfied`, pokud obsahuje přijatou odpověď, a nové odeslání vrátí `409 task_changed` s `currentStatus` úkolu.
 
 Swipelux stažení odmítne v těchto případech:
 
@@ -496,6 +553,20 @@ Požadavek je odvozen z aktuálního seznamu souvisejících stran, takže na n�
 - Na kvalifikující se stranu můžete také explicitně odkázat odpovědí `resource_reference`, která nese její `relatedPartyId`.
 - Požadavek zůstává uveden v aktuálním úkolu i po svém splnění. Když nezůstává otevřená žádná jiná povinnost, úkol se stane `satisfied`.
 - Archivace poslední kvalifikující se strany, nebo odstranění faktů, které ji kvalifikovaly, požadavek znovu otevře, a to i poté, co byl úkol `satisfied`.
+
+Některé banky vyžadují také ředitele. Pokud žádná související strana zákazníka nemá roli `director` ani `control_person`, firemní vstupní úkol nese druhý požadavek `resource_reference` s klíčem `director`:
+
+```json Director requirement
+{
+  "type": "resource_reference",
+  "prompt": "Add or select a director, or another person who manages the business.",
+  "required": true,
+  "resourceType": "related_party",
+  "qualification": "control_person"
+}
+```
+
+Splní ho související strana typu `person` s kteroukoli z těchto rolí a platí pro něj stejná pravidla jako pro požadavek na skutečného majitele. U těchto bank dostane skutečný majitel deklarovaný bez procenta ve svém vlastním úkolu požadavek `profile` pro `/ownership`. Odpovězte na něj jeho procentem vlastnictví.
 
 ## Pokračujte, když je capability připravena {#continue-when-the-capability-is-ready}
 
