@@ -124,6 +124,12 @@ function assertOperationLinksMatchOpenApi(page, text) {
         [],
         `${method.toUpperCase()} ${path} must remain an unauthenticated customer action link`,
       );
+    } else if (path === "/v3/documents/direct-upload") {
+      assert.deepEqual(
+        openApiOperation(method, path).operation.security,
+        [{ uploadToken: [] }],
+        `${method.toUpperCase()} ${path} must use OpenAPI uploadToken security`,
+      );
     } else {
       assert.equal(
         apiKeySecurity(method, path),
@@ -731,6 +737,7 @@ test("sandbox is organized by testing scenario and links every helper", () => {
   const text = readPage("integration/sandbox");
   assertHeadingOrder(text, [
     "Test capability readiness",
+    "Test a bank follow-up",
     "Test an open task",
     "Fund a sandbox wallet",
     "Complete or fail a transfer",
@@ -738,6 +745,7 @@ test("sandbox is organized by testing scenario and links every helper", () => {
 
   const expected = [
     ["post", "/v3/sandbox/customers/{customerId}/capabilities/{capabilityId}/status"],
+    ["post", "/v3/sandbox/customers/{customerId}/capabilities/{capabilityId}/institution-hold"],
     ["post", "/v3/sandbox/tasks"],
     ["post", "/v3/sandbox/tasks/{taskId}/review"],
     ["post", "/v3/sandbox/accounts/{accountId}/topup"],
