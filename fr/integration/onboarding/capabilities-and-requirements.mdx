@@ -391,7 +391,7 @@ L'import ne satisfait que les exigences listées dans `coveredRequirementIds` : 
 | --- | --- | --- |
 | `409` | `verification_already_started` | Ce client a déjà une vérification en cours ou terminée auprès de Swipelux, ou un import est déjà en cours, par exemple parce que le client a ouvert un lien hébergé. Ne réessayez pas. Poursuivez via la session existante. |
 | `409` | `verification_session_not_allowed` | La tâche ou la session n'est pas éligible à l'import. Ne réessayez pas. Lisez la tâche et utilisez les méthodes qu'elle propose. |
-| `422` | `share_token_rejected` | Le fournisseur de vérification d'identité a refusé le jeton, par exemple parce qu'il avait expiré, avait déjà été utilisé ou avait été émis pour un autre destinataire. Générez un nouveau jeton pour Swipelux et réessayez avec un nouvel `Idempotency-Key`. |
+| `422` | `share_token_rejected` | Le fournisseur de vérification d'identité a refusé le jeton. Lisez `rejectionReason` pour connaître la cause et l'étape suivante dans [`share_token_rejected`](/integration/errors#share-token-rejected). Envoyez toute nouvelle requête avec un nouvel `Idempotency-Key`. |
 | `503` | `kyc_provider_unavailable` | Avec `retryable: true`, Swipelux n'avait pas encore envoyé le jeton. Réessayez après un délai. Avec `retryable: false`, l'import a peut-être eu lieu mais n'a pas pu être confirmé. Ne renvoyez pas le jeton. Poursuivez via le lien hébergé de la session. |
 
 ### Téléverser des documents {#upload-documents}
@@ -509,6 +509,8 @@ curl --request POST \
 
 Swipelux renvoie `200` avec la soumission dans `data`. Son `outcome` devient `withdrawn`, ses réponses reviennent à `action_required` sans `reviewFeedback`, et la soumission suivante démarre un nouveau `remediationRound`. Les exigences déjà acceptées et le profil du client restent inchangés. Les réponses que Swipelux a remplies à partir du profil ou de fichiers enregistrés restent en cours d'examen. Vous pouvez retirer autant de fois que nécessaire. Relisez la tâche, puis soumettez les réponses corrigées.
 
+Certaines tâches demandent uniquement des informations qui manquaient à l'application d'une banque. Si la banque a depuis reçu cette application, le retrait clôt la tâche au lieu de renvoyer les réponses. La tâche passe à `canceled`, ou à `satisfied` lorsqu'elle contient une réponse acceptée, et une nouvelle soumission renvoie `409 task_changed` avec le `currentStatus` de la tâche.
+
 Swipelux refuse un retrait dans les cas suivants :
 
 - `404 task_not_found`: la tâche n'existe pas pour ce client.
@@ -541,6 +543,20 @@ L'exigence est dérivée de la liste actuelle des parties liées, vous n'y répo
 - Vous pouvez aussi référencer explicitement une partie qualifiée avec une réponse `resource_reference` portant son `relatedPartyId`.
 - L'exigence reste listée dans la tâche actuelle après avoir été satisfaite. Lorsqu'aucune autre obligation ne reste ouverte, la tâche devient `satisfied`.
 - Archiver la dernière partie qualifiée, ou supprimer les faits qui la qualifiaient, rouvre l'exigence, même après que la tâche est passée à `satisfied`.
+
+Certaines banques exigent également un dirigeant. Lorsqu'aucune partie liée du client n'a le rôle `director` ou `control_person`, la tâche d'intake professionnelle porte une seconde exigence `resource_reference` avec la clé `director` :
+
+```json Director requirement
+{
+  "type": "resource_reference",
+  "prompt": "Add or select a director, or another person who manages the business.",
+  "required": true,
+  "resourceType": "related_party",
+  "qualification": "control_person"
+}
+```
+
+Une partie liée `person` ayant l'un ou l'autre rôle la satisfait, et elle suit les mêmes règles que l'exigence de bénéficiaire effectif. Pour ces banques, un bénéficiaire effectif déclaré sans pourcentage reçoit une exigence `profile` pour `/ownership` dans sa propre tâche. Répondez-y avec son pourcentage de propriété.
 
 ## Continuer lorsque la capacité est prête {#continue-when-the-capability-is-ready}
 

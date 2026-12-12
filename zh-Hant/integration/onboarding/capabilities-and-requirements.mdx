@@ -391,7 +391,7 @@ curl --request GET \
 | --- | --- | --- |
 | `409` | `verification_already_started` | 此客戶已在 Swipelux 有進行中或已完成的驗證，或已有匯入正在進行，例如因為客戶開啟了託管連結。請勿重試。請透過既有的工作階段繼續。 |
 | `409` | `verification_session_not_allowed` | 該任務或工作階段不符合匯入資格。請勿重試。請讀取任務並使用其提供的方式。 |
-| `422` | `share_token_rejected` | 身分驗證提供者拒絕了權杖，例如因為權杖已到期、已被使用，或是核發給其他收件方。請為 Swipelux 產生新權杖，並以新的 `Idempotency-Key` 重試。 |
+| `422` | `share_token_rejected` | 身分驗證提供者拒絕了權杖。請讀取 `rejectionReason`，並在 [`share_token_rejected`](/integration/errors#share-token-rejected) 中查看原因與下一步。傳送任何新請求時，請使用新的 `Idempotency-Key`。 |
 | `503` | `kyc_provider_unavailable` | 若為 `retryable: true`，表示 Swipelux 尚未送出權杖。請稍候再重試。若為 `retryable: false`，匯入可能已發生但無法確認。請勿重新傳送權杖。請透過該工作階段的託管連結繼續。 |
 
 ### 上傳文件 {#upload-documents}
@@ -509,6 +509,8 @@ curl --request POST \
 
 Swipelux 會傳回 `200`,`data` 中是該提交。其 `outcome` 變為 `withdrawn`,其回答回到 `action_required` 且不帶 `reviewFeedback`,下一次提交會開始新的 `remediationRound`。已被接受的要求與客戶資料維持不變。Swipelux 依據資料或存檔檔案填入的回答仍在審核中。您可以視需要多次撤回。請重新讀取任務,再提交更正後的回答。
 
+有些任務只要求某家銀行的申請中缺少的資料。若該銀行此後已收到這份申請,撤回會關閉該任務,而不是退回回答。任務會變為 `canceled`,若其中包含已接受的回答則變為 `satisfied`,此時新的提交會傳回 `409 task_changed`,並附上任務的 `currentStatus`。
+
 在下列情況下,Swipelux 會拒絕撤回:
 
 - `404 task_not_found`: 此客戶沒有該任務。
@@ -541,6 +543,20 @@ Swipelux 會傳回 `200`,`data` 中是該提交。其 `outcome` 變為 `withdraw
 - 您也可以使用帶有其 `relatedPartyId` 的 `resource_reference` 答覆,明確引用符合資格的關係人。
 - 該要求在被滿足後仍會列在當前任務中。當沒有其他未完成的義務時,任務會變為 `satisfied`。
 - 封存最後一位符合資格的關係人,或移除使其符合資格的事實,會重新開啟該要求,即使任務先前已為 `satisfied`。
+
+部分銀行還要求一名董事。當客戶的任何關係人都不具有 `director` 或 `control_person` 角色時,企業資料收集任務會帶有第二項鍵為 `director` 的 `resource_reference` 要求:
+
+```json Director requirement
+{
+  "type": "resource_reference",
+  "prompt": "Add or select a director, or another person who manages the business.",
+  "required": true,
+  "resourceType": "related_party",
+  "qualification": "control_person"
+}
+```
+
+具有任一角色的 `person` 關係人即可滿足此要求,且其規則與最終受益人要求相同。對於這些銀行,未聲明持股比例的最終受益人會在其自己的任務中收到一項針對 `/ownership` 的 `profile` 要求。請以其持股比例回答。
 
 ## 能力就緒後繼續 {#continue-when-the-capability-is-ready}
 

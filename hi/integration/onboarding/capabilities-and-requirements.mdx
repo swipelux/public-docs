@@ -391,7 +391,7 @@ Import केवल `coveredRequirementIds` में सूचीबद्ध r
 | --- | --- | --- |
 | `409` | `verification_already_started` | इस customer के पास Swipelux के साथ पहले से कोई in-progress या completed verification है, या कोई import पहले से चल रहा है, उदाहरण के लिए क्योंकि customer ने hosted link खोला था। Retry न करें। मौजूदा session के ज़रिए जारी रखें। |
 | `409` | `verification_session_not_allowed` | Task या session import के लिए eligible नहीं है। Retry न करें। Task पढ़ें और उसमें दिए गए methods का उपयोग करें। |
-| `422` | `share_token_rejected` | Identity verification provider ने token को अस्वीकार कर दिया, उदाहरण के लिए क्योंकि वह expire हो गया था, पहले ही उपयोग हो चुका था, या किसी अन्य recipient के लिए जारी किया गया था। Swipelux के लिए एक नया token generate करें और नई `Idempotency-Key` के साथ retry करें। |
+| `422` | `share_token_rejected` | Identity verification provider ने token को अस्वीकार कर दिया। कारण और अगले कदम के लिए [`share_token_rejected`](/integration/errors#share-token-rejected) में `rejectionReason` पढ़ें। कोई भी नया request नई `Idempotency-Key` के साथ भेजें। |
 | `503` | `kyc_provider_unavailable` | `retryable: true` होने पर, Swipelux ने अभी तक token नहीं भेजा था। कुछ देर बाद retry करें। `retryable: false` होने पर, import हो चुका हो सकता है लेकिन उसकी पुष्टि नहीं हो सकी। Token दोबारा न भेजें। Session के hosted link के ज़रिए जारी रखें। |
 
 ### Documents upload करें {#upload-documents}
@@ -509,6 +509,8 @@ curl --request POST \
 
 Swipelux `data` में submission के साथ `200` लौटाता है। उसका `outcome` `withdrawn` हो जाता है, उसके answers `reviewFeedback` के बिना `action_required` पर लौट आते हैं, और अगला submission एक नया `remediationRound` शुरू करता है। पहले से accepted requirements और customer profile अपरिवर्तित रहते हैं। जिन answers को Swipelux ने profile या record पर मौजूद files से भरा, वे review में बने रहते हैं। आप जितनी बार ज़रूरत हो withdraw कर सकते हैं। Task को फिर से पढ़ें, फिर corrected answers submit करें।
 
+कुछ tasks केवल वे details माँगते हैं जो किसी bank के application में नहीं थीं। अगर bank को वह application तब से मिल चुका है, तो withdrawal answers लौटाने के बजाय task को बंद कर देता है। Task `canceled` हो जाता है, या accepted answer होने पर `satisfied`, और नया submission task के `currentStatus` के साथ `409 task_changed` लौटाता है।
+
 Swipelux इन मामलों में withdrawal को refuse करता है:
 
 - `404 task_not_found`: इस customer के लिए task मौजूद नहीं है।
@@ -541,6 +543,20 @@ Submission `outcome` अब `withdrawn` हो सकता है। ऐसे 
 - आप एक `resource_reference` answer के साथ, जो उसका `relatedPartyId` रखता है, किसी qualifying party को स्पष्ट रूप से reference भी कर सकते हैं।
 - पूरा होने के बाद भी requirement वर्तमान task में सूचीबद्ध रहता है। जब कोई अन्य obligation खुला नहीं रहता, तो task `satisfied` हो जाता है।
 - आखिरी qualifying party को archive करना, या उसे qualify करने वाले facts को हटाना, requirement को फिर से खोल देता है, भले ही task `satisfied` हो चुका हो।
+
+कुछ banks को director की भी आवश्यकता होती है। जब customer की किसी भी related party के पास `director` या `control_person` role नहीं होता, तो business intake task में key `director` वाली दूसरी `resource_reference` requirement होती है:
+
+```json Director requirement
+{
+  "type": "resource_reference",
+  "prompt": "Add or select a director, or another person who manages the business.",
+  "required": true,
+  "resourceType": "related_party",
+  "qualification": "control_person"
+}
+```
+
+इनमें से किसी भी role वाली `person` related party इसे पूरा करती है, और यह beneficial-owner requirement जैसे ही नियमों का पालन करती है। इन banks के लिए, बिना percentage के declare किए गए beneficial owner को उसके अपने task में `/ownership` के लिए एक `profile` requirement मिलती है। उसका उत्तर उनके ownership percentage से दें।
 
 ## जब capability तैयार हो तो जारी रखें {#continue-when-the-capability-is-ready}
 
