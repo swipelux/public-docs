@@ -21,6 +21,19 @@ export const ENGLISH_ONLY_NAVIGATION_PAGES = Object.freeze([
   "integration/payment-methods/aud",
   "integration/payment-methods/mxn",
   "integration/payment-methods/ngn",
+  // Compliance pages state what Swipelux is and which rules apply. They are
+  // published in English only: translated copies went stale and kept a licence
+  // claim the company had withdrawn (2026-12-10).
+  "knowledge-base/compliance/overview",
+  "knowledge-base/compliance/regulatory-perimeter",
+  "knowledge-base/compliance/supported-business-models",
+  "knowledge-base/compliance/jurisdictions-and-availability",
+  "knowledge-base/compliance/transaction-limits",
+  "knowledge-base/compliance/custody-and-wallet-controls",
+  "knowledge-base/compliance/payment-methods",
+  "knowledge-base/compliance/travel-rule",
+  "knowledge-base/compliance/screening-and-monitoring",
+  "knowledge-base/compliance/governance-retention-and-privacy",
   "knowledge-base/compliance/settlement-slas",
 ]);
 

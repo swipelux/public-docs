@@ -9,7 +9,7 @@ sidebarTitle: "v3 への移行"
 - **パート 1、コンセプト。** まずこちらをお読みください。v3 はリネームではなくリモデルです。古いエンドポイントを 1 対 1 でマッピングしようとすると API と衝突します。ここで 10 分費やせば、後日数日を節約できます。
 - **パート 2、API。** エンドポイントごとのマッピング、リクエスト例、状態機械、そして移行チェックリスト。
 
-本番の OpenAPI 仕様 ([platform.swipelux.com/openapi.json](https://platform.swipelux.com/openapi.json)) に基づいています。v1 と v2 は引き続き稼働中で、まだ非推奨にはなっていません。ただし、capability、recipient、task、および見積もりに関する新機能はすべて v3 でのみ提供されます。廃止のお知らせを受け取るには、`api.deprecation` webhook イベントを購読してください。
+本番の OpenAPI v3 仕様 ([platform.swipelux.com/openapi-v3.json](https://platform.swipelux.com/openapi-v3.json)) に基づいています。API v1 と v2 は非推奨となっており、2026 年 12 月 24 日に廃止されます。capability、recipient、task、および見積もりに関する新機能はすべて v3 でのみ提供されます。廃止のお知らせを受け取るには、`api.deprecation` webhook イベントを購読してください。
 
 <Info>
   **目次。** パート 1: 1.1 v3 が存在する理由、1.2 オブジェクトモデル、1.3 capability ごとの準備状態、1.4 task ループ、1.5 資金移動、1.6 状態機械、1.7 規約、1.8 ゴールデンパス。パート 2: 2.1 customer、2.2 capability、2.3 task と submission、2.4 account、2.5 recipient と destination、2.6 quote と transfer、2.7 webhook、2.8 サンドボックス、2.9 レガシーエンドポイント、2.10 移行順序、2.11 落とし穴チェックリスト。
@@ -227,7 +227,7 @@ flowchart LR
 | `POST /v1/customers`、`POST /v1/customers/business`、`POST /v2/customers` | `POST /v3/customers` (単一エンドポイント、`type: individual \| business`) |
 | `GET/PUT/DELETE /v1/customers/{id}`、`/v1/customers/business/{id}`、`/v2/customers/{customerId}` | `GET/PATCH/DELETE /v3/customers/{customerId}` |
 | `GET /v1/customers` (一覧) | `GET /v3/customers` (カーソルページング、capability サマリを埋め込み) |
-| `GET /v1/customers/balances` (バッチ)、`GET /v1/customers/{id}/balances` | 残高エンドポイントはなく、残高は account に存在します。`GET /v3/customers/{customerId}/accounts` の `balances` を読み取ってください。 |
+| `GET /v1/customers/balances` (バッチ)、`GET /v1/customers/{id}/balances` | 残高エンドポイントはなく、残高は発行済みのウォレット account に存在します。`GET /v3/customers/{customerId}/accounts?includeBalances=true` は 1 回の呼び出しで customer のすべてのウォレットの `balances` を返し、`GET /v3/customers/{customerId}/accounts/{accountId}` には常に残高が含まれます。加盟店全体のバッチ読み取りはありません。 |
 | `POST/GET .../shareholders` (v1 ビジネス) | `POST/GET /v3/customers/{customerId}/related-parties` (加えて `GET/PATCH/DELETE .../related-parties/{relatedPartyId}`) |
 | `POST /v1/customers/business/{id}/kyb` (送信)、`GET .../kyb` (ステータス) | KYB 送信呼び出しはなく、capability を要求し (2.2)、その task に回答します (2.3)。判定は capability と task の状態として表面化します。 |
 | `POST /v1/customers/{id}/kyc`、`.../kyc/import`、SDK トークンエンドポイント | Task システム (2.3)。ホスト型検証は task 内の `verificationSessions` として表れます。 |
@@ -314,13 +314,13 @@ flowchart LR
 | `GET/POST /v1/customers/business/{id}/documents` (加えて `PUT/DELETE .../{docId}`) | `GET /v3/.../tasks` に加えて `POST .../tasks/{taskId}/submissions` |
 | `GET/POST .../shareholders/{shareholderId}/documents` (加えて `GET/PUT/DELETE .../{docId}`) | `GET /v3/.../tasks` に加えて `POST .../tasks/{taskId}/submissions` |
 | `GET/POST/DELETE /v2/.../documents` (加えて `/{documentId}`) | `GET /v3/.../tasks` に加えて `POST .../tasks/{taskId}/submissions` |
-| `POST /v2/.../documents/upload-token` に加えて `POST /v2/documents/direct-upload` | API キーで直接アップロード (以下参照)、または有効期限内の direct-upload の `storageKey` を 5 分以内に JSON として `POST /v3/.../documents` に送信 |
+| `POST /v2/.../documents/upload-token` に加えて `POST /v2/documents/direct-upload` | v3 でも同じフロー: `POST /v3/customers/{customerId}/documents/upload-token`、次にそのトークンを使って `POST /v3/documents/direct-upload`、その後、返された `storageKey` を 5 分以内に JSON として `POST /v3/.../documents` に送信。または API キーで直接アップロード (以下参照) |
 | `POST /v1/customers/documents/upload`、`POST /v1/document` (レガシー取り込み) | 廃止。API キーで直接アップロード (以下参照) |
 | `POST /v1/customers/{id}/kyc` に加えて SDK トークン | Task の `verificationSessions` (ホスト型検証)。「KYC 開始」の直接呼び出しはありません。 |
 
 そのループの周辺:
 
-- **生ファイルストレージ**: `POST/GET/DELETE /v3/customers/{customerId}/documents` (加えて `/{documentId}` および `GET .../{documentId}/download`)。API キーで一度アップロードし、submission の回答で document id を参照してください。これによりすべての upload-token および direct-upload の取り込みが置き換えられます。`POST .../documents` は、`POST /v2/documents/direct-upload` からのまだ有効な顧客スコープの参照を消費する JSON ボディ (`storageKey`、`fileName`、`type`) も受け付けるため、一時保管されたアップロードはバイトを再送せずに移行できます。すべての v3 ドキュメントリソースには `contentSha256` (`sha256:<hex>`、またはダイジェストの記録開始前に保存されたドキュメントでは `null`) が含まれるため、バイト単位で同一のファイルの再アップロードを検出できます。
+- **生ファイルストレージ**: `POST/GET/DELETE /v3/customers/{customerId}/documents` (加えて `/{documentId}` および `GET .../{documentId}/download`)。API キーで一度アップロードし、submission の回答で document id を参照してください。これにより v1 と v2 のすべてのドキュメント取り込みが置き換えられます。自身のバックエンドを経由させるには大きすぎるファイル (25 MB まで) については、`POST .../documents/upload-token` で有効期間の短いトークンを発行し、クライアントからバイトを `POST /v3/documents/direct-upload` に送信してください。`POST .../documents` は、このアップロードが返すまだ有効な参照を消費する JSON ボディ (`storageKey`、`fileName`、`type`) を受け付けます。`POST /v2/documents/direct-upload` からの参照も同じ方法で受け付けられるため、一時保管されたアップロードはバイトを再送せずに移行できます。すべての v3 ドキュメントリソースには `contentSha256` (`sha256:<hex>`、またはダイジェストの記録開始前に保存されたドキュメントでは `null`) が含まれるため、バイト単位で同一のファイルの再アップロードを検出できます。
 - **新規の読み取り**: `GET /v3/tasks` (加盟店全体のインボックス)、`GET /v3/transfers/{transferId}/tasks`、`GET .../tasks/{taskId}/history`、`GET .../tasks/{taskId}/submissions` (加えて `/{submissionId}`)。
 
 Submission (例示):
@@ -372,8 +372,8 @@ Submission (例示):
 
 - 発行済みのバンクアカウントでは `country` はオプションです (method ごとにデフォルト設定されます)。外部の **バンク** アカウントでは明示的に指定してください。ウォレットアカウントには country はまったくありません。
 - 発行済みのバンクアカウントでは `settlement.accountId` が必須です。バンクアカウントへの入金から決済された資金を受け取る発行済みウォレットアカウントを指定します。
-- 発行済みのアカウントは `details` (IBAN またはルーティングとアカウントもしくはアドレス)、バージョン管理された `routing` (入金座標はローテーションする可能性があるため、常に最新の読み取りをレンダリングしてください)、`fees`、`balances` を公開します。
-- ネットワーク: `polygon`、`ethereum`、`base`、`arbitrum`、`optimism`、`bsc`、`avalanche`。
+- 発行済みのアカウントは `details` (IBAN またはルーティングとアカウントもしくはアドレス)、バージョン管理された `routing` (入金座標はローテーションする可能性があるため、常に最新の読み取りをレンダリングしてください)、`fees`、および発行済みのウォレットの場合は `balances` (単一アカウントの読み取り時、および `includeBalances=true` を渡した場合の一覧) を公開します。`balancesUnread: true` は残高を読み取れなかったことを意味するため、空の `balances` はウォレットが空であることを意味しません。後でもう一度読み取ってください。
+- ネットワーク: `polygon`、`ethereum`、`base`、`arbitrum`、`optimism`、`bsc`、`avalanche`、`solana`、`tron`。`tron` の発行ウォレットは `USDT` のみに対応しています。
 - capability のゲートは **発行済み** アカウントにのみ適用されます。ready でない capability に対して作成すると、capability コード付きエラーで失敗します。まず capability を要求してください (2.2)。外部アカウントには capability は必要なく (customer の承認も不要)、リクエストスキーマおよびバンク詳細のバリデーションのみ受けます。
 - 発行済みのバンクアカウントは `provisioning`、`details: null` で生まれます。`ready` になるまで、アカウントをポーリングするか `account.status_changed` を監視してください。
 - `DELETE` はアーカイブであり、ハード削除ではありません。実行中の transfer から参照されているアカウントは `409 account_has_active_transfers` を返します。それらの transfer が終端状態に達した後、再試行してください。
@@ -392,7 +392,7 @@ v2 には recipient の概念がありませんでした。v2 を利用してい
 
 - **Recipient** は誰か: `individual` (姓名) または `business` (会社名) で、必須の `relationship` (`employee`、`contractor`、`vendor`、`subsidiary`、`merchant`、`customer`、`landlord`、`family`、`other`) を持ちます。recipient と destination は第三者用のみです。第一者への payout では recipient はまったく使用しません。customer 自身の `acc_` アカウントの 1 つを quote の `destinationId` としてターゲットにしてください (2.6)。
 - **Destination** はどこか: method ごとに型付けされます。`sepa` (iban、bic はオプション)、`ach` または `wire` (routing とアカウント)、`swift` (完全な座標と中間銀行はオプション)、`spei` (clabe)、`pse`、`transfers_3_0` (cbu) など、加えてウォレット destination です。各 destination には独自のステータスがあります。`destination.status_changed` を監視してください。
-- 法定通貨の destination には、作成 **前** に recipient の完全な `address` (通り、市、郵便番号、国) が必要です。欠けている部分があると `422 recipient_address_required` で失敗します。ウォレット destination では address はスキップしますが、トップレベルの `ownership` (`self_custodied`、または `custodial` の場合はカストディアン名) が必要です。
+- 法定通貨の destination には、作成 **前** に recipient の完全な `address` (通り、市、郵便番号、国) が必要です。UAE (`AE`) の address には郵便番号がないため、その場合は `postalCode` を省略してください。欠けている部分があると `422 recipient_address_required` で失敗します。ウォレット destination では address はスキップしますが、トップレベルの `ownership` (`self_custodied`、または `custodial` の場合はカストディアン名) が必要です。
 - 受取人名の正確さは重要です。受取銀行はアカウントの **法的な** 名前を照合します。表示用のニックネームではなく、正確な法的姓名または会社名を送信してください。
 - method ごとの destination フィールドスキーマは OpenAPI 仕様にあります。
 
@@ -477,12 +477,12 @@ v3 のサンドボックスはレビューのループをエンドツーエン�
 
 ### 2.9 v3 に代替のないレガシーエンドポイント
 
-これらには v3 の代替がありません。ほとんどは v1 のまま変更されずに残ります (既存の呼び出しを維持してください)。2 つは完全に廃止されます (処置を参照):
+これらには v3 の代替がありません。最後の 1 つを除くすべてが、v1 が終了する 2026 年 12 月 24 日までに廃止されます (処置を参照):
 
 | エンドポイント | 処置 |
 | --- | --- |
-| `GET /v1/merchant-kyb/creation-gate`、`POST /v1/merchant-kyb/{customerId}/submit`、`POST /v1/merchant-kyb/parked-url`、`POST /v1/merchant-kyb/upload-token` | あなた自身の加盟店 KYB オンボーディング (customer の KYB ではない)、v1 のまま変更なし |
-| `POST /v1/merchant-wallets/get-or-create` | 加盟店トレジャリーウォレットのヘルパー、v1 のまま変更なし |
+| `GET /v1/merchant-kyb/creation-gate`、`POST /v1/merchant-kyb/{customerId}/submit`、`POST /v1/merchant-kyb/parked-url`、`POST /v1/merchant-kyb/upload-token` | あなた自身の会社のオンボーディング (customer の KYB ではない)。v1 とともに廃止、ダッシュボードで完了してください |
+| `POST /v1/merchant-wallets/get-or-create` | 加盟店トレジャリーウォレットのヘルパー。廃止 |
 | `GET /v1/meta/accounts/relationships` | 廃止、recipient の `relationship` 列挙型は固定でインラインで文書化されています (2.5) |
 | `GET /v1/meta/kyb/documents` | 廃止、v3 の task はケースごとに `requirements[]` を介して必要な書類を宣言します (2.3)。静的カタログはありません。 |
 | `GET /statecharts` (加えて `/{machineId}`、`/{machineId}/svg`、`/explorer`、`/validate`) | バージョン中立の公開状態機械リファレンスページ、変更なし |

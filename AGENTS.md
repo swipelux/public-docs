@@ -12,6 +12,7 @@ This repository contains the Mintlify source for Swipelux public documentation. 
 ## Content boundaries
 
 - Publish only API v3. v1 and v2 must not appear in published content.
+- Publish the compliance Knowledge Base (`knowledge-base/compliance/`) in English only. Do not add translated copies: they went stale and kept a licence claim the company had withdrawn.
 - Do not invent legal, webhook-security, retry, permission, availability, or product-behavior claims.
 - Keep Terms-of-Service pages out of the approved initial scope.
 - Keep generated API details aligned with `openapi.json`; write narrative guidance in MDX.

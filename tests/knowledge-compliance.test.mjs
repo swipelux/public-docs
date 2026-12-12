@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 
 import {
+  ENGLISH_ONLY_NAVIGATION_PAGES,
   SOURCE_COMMIT,
+  TRANSLATED_LOCALES,
   collectNavigationPages,
   parseFrontmatter,
   parseMigrationLedger,
@@ -708,6 +710,24 @@ test("keeps licence claims about Swipelux out of every compliance page", (t) => 
     readPage("knowledge-base/compliance/overview"),
     /Swipelux Inc is a technology company\. The exchange of virtual assets is performed by licensed third-party providers in the relevant country, in accordance with local law\./,
   );
+});
+
+// Translated copies of these pages went stale and kept the licence claim after
+// the English pages dropped it, so compliance pages exist in English only.
+test("publishes compliance pages in English only", () => {
+  for (const page of PAGES) {
+    assert.ok(
+      ENGLISH_ONLY_NAVIGATION_PAGES.includes(page),
+      `${page} must be listed as English-only`,
+    );
+    for (const locale of TRANSLATED_LOCALES) {
+      assert.equal(
+        existsSync(pageFile(`${locale}/${page}`)),
+        false,
+        `${locale}/${page} must not exist: compliance pages are English-only`,
+      );
+    }
+  }
 });
 
 test("preserves the regulatory perimeter and source responsibility split", (t) => {

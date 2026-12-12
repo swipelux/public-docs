@@ -58,6 +58,7 @@ const GUIDANCE_FIELDS = new Set([
   "resolution",
   "retry",
   "includeExample",
+  "extensionDescriptions",
 ]);
 
 const KEBAB_CASE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -393,6 +394,17 @@ function validateGuidanceEntry(code, guidance) {
   ) {
     throw new TypeError(`${code} includeExample must be a boolean`);
   }
+  if (guidance.extensionDescriptions !== undefined) {
+    assertRecord(
+      guidance.extensionDescriptions,
+      `${code} guidance extensionDescriptions`,
+    );
+    for (const [field, description] of Object.entries(
+      guidance.extensionDescriptions,
+    )) {
+      assertString(description, `${code} guidance extensionDescriptions.${field}`);
+    }
+  }
 }
 
 export function validateGuidance(catalog, guidance) {
@@ -413,9 +425,22 @@ function factsForEntry(facts, code) {
   return facts.filter((fact) => fact.code === code);
 }
 
-function extensionDescriptions(openapi, entry, facts) {
+// Guidance may replace a contract description, for example one that names a provider.
+function extensionDescriptions(openapi, entry, facts, overrides = {}) {
+  const unknown = Object.keys(overrides).filter(
+    (field) => !entry.extensions.includes(field),
+  );
+  if (unknown.length > 0) {
+    throw new Error(
+      `${entry.code} guidance describes unknown extensions: ${unknown.join(", ")}`,
+    );
+  }
   const result = {};
   for (const extension of entry.extensions) {
+    if (Object.hasOwn(overrides, extension)) {
+      result[extension] = overrides[extension];
+      continue;
+    }
     const descriptions = sortedUnique(
       factsForEntry(facts, entry.code)
         .map((fact) => resolveReference(openapi, fact.properties[extension]))
@@ -632,7 +657,12 @@ export function buildErrorModels(openapi, guidance) {
   const models = catalog.map((entry) => ({
     entry,
     guidance: guidance[entry.code],
-    extensionDescriptions: extensionDescriptions(openapi, entry, facts),
+    extensionDescriptions: extensionDescriptions(
+      openapi,
+      entry,
+      facts,
+      guidance[entry.code].extensionDescriptions,
+    ),
   }));
   return { catalog, models };
 }

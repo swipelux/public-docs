@@ -9,7 +9,7 @@ Migrer integrasjonen din fra API v1 og v2 til v3 i to omganger:
 - **Del 1, konseptet.** Les dette først. v3 er en omforming, ikke en omdøping: hvis du mapper gamle endepunkter én-til-én, kjemper du mot API-et. Ti minutter her sparer deg for dager senere.
 - **Del 2, API-et.** Endepunkt-for-endepunkt-mapping, forespørselseksempler, tilstandsmaskiner og en migreringssjekkliste.
 
-Basert på produksjons-OpenAPI-spesifikasjonen ([platform.swipelux.com/openapi.json](https://platform.swipelux.com/openapi.json)). v1 og v2 er fortsatt aktive og ennå ikke merket som utdaterte; alle nye capability-, mottaker-, task- og quoting-funksjoner leveres kun i v3. Abonner på webhook-hendelsen `api.deprecation` for utfasingsvarsler.
+Basert på produksjons-OpenAPI-v3-spesifikasjonen ([platform.swipelux.com/openapi-v3.json](https://platform.swipelux.com/openapi-v3.json)). API v1 og v2 er merket som utdaterte og trekkes tilbake 24. desember 2026; alle nye capability-, mottaker-, task- og quoting-funksjoner leveres kun i v3. Abonner på webhook-hendelsen `api.deprecation` for utfasingsvarsler.
 
 <Info>
   **Innhold.** Del 1: 1.1 hvorfor v3 finnes, 1.2 objektmodell, 1.3 klarhet per capability, 1.4 task-løkken, 1.5 pengeflytting, 1.6 tilstandsmaskiner, 1.7 konvensjoner, 1.8 den gyldne veien. Del 2: 2.1 kunder, 2.2 capabilities, 2.3 tasks og submissions, 2.4 kontoer, 2.5 mottakere og destinations, 2.6 quotes og transfers, 2.7 webhooks, 2.8 sandbox, 2.9 eldre endepunkter, 2.10 migreringsrekkefølge, 2.11 fallgruvesjekkliste.
@@ -227,7 +227,7 @@ flowchart LR
 | `POST /v1/customers`, `POST /v1/customers/business`, `POST /v2/customers` | `POST /v3/customers` (ett endepunkt, `type: individual \| business`) |
 | `GET/PUT/DELETE /v1/customers/{id}`, `/v1/customers/business/{id}`, `/v2/customers/{customerId}` | `GET/PATCH/DELETE /v3/customers/{customerId}` |
 | `GET /v1/customers` (liste) | `GET /v3/customers` (cursor-paginert, med innebygde capability-sammendrag) |
-| `GET /v1/customers/balances` (batch), `GET /v1/customers/{id}/balances` | Ingen saldoendepunkt, saldoer ligger på kontoer: les `balances` på `GET /v3/customers/{customerId}/accounts` |
+| `GET /v1/customers/balances` (batch), `GET /v1/customers/{id}/balances` | Ingen saldoendepunkt, saldoer ligger på utstedte wallet-kontoer: `GET /v3/customers/{customerId}/accounts?includeBalances=true` returnerer `balances` for alle wallets til en kunde i ett kall, og `GET /v3/customers/{customerId}/accounts/{accountId}` inkluderer dem alltid. Det finnes ingen merchant-omfattende batch-lesning |
 | `POST/GET .../shareholders` (v1 business) | `POST/GET /v3/customers/{customerId}/related-parties` (pluss `GET/PATCH/DELETE .../related-parties/{relatedPartyId}`) |
 | `POST /v1/customers/business/{id}/kyb` (innsending), `GET .../kyb` (status) | Ingen KYB-innsendingsanrop, be om en capability (2.2) og svar på tasks-ene dens (2.3); resultatet vises som capability- og task-status |
 | `POST /v1/customers/{id}/kyc`, `.../kyc/import`, SDK-token-endepunkter | Task-systemet (2.3); hostet verifikasjon vises som `verificationSessions` inne i tasks |
@@ -314,13 +314,13 @@ Hvert eldre dokumentoverflate mappes til samme erstatning: les `GET /v3/customer
 | `GET/POST /v1/customers/business/{id}/documents` (pluss `PUT/DELETE .../{docId}`) | `GET /v3/.../tasks` pluss `POST .../tasks/{taskId}/submissions` |
 | `GET/POST .../shareholders/{shareholderId}/documents` (pluss `GET/PUT/DELETE .../{docId}`) | `GET /v3/.../tasks` pluss `POST .../tasks/{taskId}/submissions` |
 | `GET/POST/DELETE /v2/.../documents` (pluss `/{documentId}`) | `GET /v3/.../tasks` pluss `POST .../tasks/{taskId}/submissions` |
-| `POST /v2/.../documents/upload-token` pluss `POST /v2/documents/direct-upload` | Last opp direkte med API-nøkkelen din (under), eller send en fersk direct-upload-`storageKey` som JSON til `POST /v3/.../documents` innen fem minutter |
+| `POST /v2/.../documents/upload-token` pluss `POST /v2/documents/direct-upload` | Samme flyt i v3: `POST /v3/customers/{customerId}/documents/upload-token`, deretter `POST /v3/documents/direct-upload` med det tokenet, og send deretter den returnerte `storageKey` som JSON til `POST /v3/.../documents` innen fem minutter. Eller last opp direkte med API-nøkkelen din (under) |
 | `POST /v1/customers/documents/upload`, `POST /v1/document` (eldre inntak) | Borte, last opp direkte med API-nøkkelen din (under) |
 | `POST /v1/customers/{id}/kyc` pluss SDK-tokens | Task `verificationSessions` (hostet verifikasjon); ingen direkte "start KYC"-anrop |
 
 Rundt den løkken:
 
-- **Rå fillagring**: `POST/GET/DELETE /v3/customers/{customerId}/documents` (pluss `/{documentId}` og `GET .../{documentId}/download`), last opp én gang med API-nøkkelen din, og referer så til dokument-id-er i submission-svar. Dette erstatter alle upload-token- og direct-upload-inntak. `POST .../documents` godtar også en JSON-body (`storageKey`, `fileName`, `type`) som konsumerer en fortsatt fersk kundeavgrenset referanse fra `POST /v2/documents/direct-upload`, slik at parkerte opplastinger migreres uten å sende bytene på nytt. Hver v3-dokumentressurs har `contentSha256` (`sha256:<hex>`, eller `null` for dokumenter som ble lagret før sjekksummer ble registrert), slik at du kan oppdage en ny opplasting av en byte-identisk fil.
+- **Rå fillagring**: `POST/GET/DELETE /v3/customers/{customerId}/documents` (pluss `/{documentId}` og `GET .../{documentId}/download`), last opp én gang med API-nøkkelen din, og referer så til dokument-id-er i submission-svar. Dette erstatter alle v1- og v2-dokumentinntak. For filer som er for store til å gå gjennom din egen backend (opp til 25 MB), oppretter du et kortlivet token med `POST .../documents/upload-token` og sender bytene fra klienten til `POST /v3/documents/direct-upload`. `POST .../documents` godtar en JSON-body (`storageKey`, `fileName`, `type`) som konsumerer den fortsatt ferske referansen denne opplastingen returnerer. En referanse fra `POST /v2/documents/direct-upload` godtas på samme måte, slik at parkerte opplastinger migreres uten å sende bytene på nytt. Hver v3-dokumentressurs har `contentSha256` (`sha256:<hex>`, eller `null` for dokumenter som ble lagret før sjekksummer ble registrert), slik at du kan oppdage en ny opplasting av en byte-identisk fil.
 - **Helt nye lesninger**: `GET /v3/tasks` (merchant-omfattende innboks), `GET /v3/transfers/{transferId}/tasks`, `GET .../tasks/{taskId}/history`, `GET .../tasks/{taskId}/submissions` (pluss `/{submissionId}`).
 
 Submission (illustrativ):
@@ -372,8 +372,8 @@ Opprette, skilt på `origin` pluss `type`. Utstedte bankkontoer tar én `method`
 
 - `country` på utstedte bankkontoer er valgfritt (standard per metode); på eksterne **bankkontoer** oppgir du det eksplisitt. Wallet-kontoer bærer ikke land i det hele tatt.
 - `settlement.accountId` er påkrevd på utstedte bankkontoer: den navngir den utstedte wallet-kontoen som mottar oppgjorte midler fra innskudd til bankkontoen.
-- Utstedte kontoer eksponerer `details` (IBAN eller routing pluss konto eller adresse), versjonert `routing` (innskuddskoordinater kan roteres, gjengi alltid den nyeste lesningen), `fees`, `balances`.
-- Nettverk: `polygon`, `ethereum`, `base`, `arbitrum`, `optimism`, `bsc`, `avalanche`.
+- Utstedte kontoer eksponerer `details` (IBAN eller routing pluss konto eller adresse), versjonert `routing` (innskuddskoordinater kan roteres, gjengi alltid den nyeste lesningen), `fees` og, for utstedte wallets, `balances` (ved lesning av én enkelt konto, og på listen når du sender med `includeBalances=true`). `balancesUnread: true` betyr at saldoen ikke kunne leses, så en tom `balances` betyr ikke en tom wallet: les på nytt senere.
+- Nettverk: `polygon`, `ethereum`, `base`, `arbitrum`, `optimism`, `bsc`, `avalanche`, `solana`, `tron`. Utstedte lommebøker på `tron` støtter bare `USDT`.
 - Capability-porten gjelder kun **utstedte** kontoer: å opprette en mot en ikke-klar capability feiler med en capability-kodet feil, be om capabilityen først (2.2). Eksterne kontoer trenger ingen capability (og ingen kundegodkjenning); de får kun validering av forespørselsskjema og bankdetaljer.
 - Utstedte bankkontoer fødes som `provisioning` med `details: null`. Poll kontoen eller se på `account.status_changed` til `ready`.
 - `DELETE` arkiverer, sletter aldri hardt. Kontoer som refereres av pågående transfers returnerer `409 account_has_active_transfers`. Prøv på nytt etter at disse transferene når en terminal tilstand.
@@ -392,7 +392,7 @@ v2 hadde ikke noe mottakerkonsept. Hvis du er på v2 og betaler ut til tredjepar
 
 - **Recipient** er hvem: `individual` (fornavn og etternavn) eller `business` (firmanavn), med påkrevd `relationship` (`employee`, `contractor`, `vendor`, `subsidiary`, `merchant`, `customer`, `landlord`, `family`, `other`). Recipients og destinations er kun for tredjeparter. En utbetaling til deg selv bruker ikke recipient i det hele tatt: sikt på en av kundens egne `acc_`-kontoer som quotens `destinationId` (2.6).
 - **Destination** er hvor: typet per metode, `sepa` (iban, bic valgfritt), `ach` eller `wire` (routing pluss konto), `swift` (fulle koordinater pluss valgfri mellombank), `spei` (clabe), `pse`, `transfers_3_0` (cbu) og så videre, samt wallet-destinations. Hver destination har sin egen status. Følg med på `destination.status_changed`.
-- Fiat-destinations krever mottakerens fullstendige `address` (gate, by, postnummer, land) **før** opprettelse. Manglende deler feiler med `422 recipient_address_required`. Wallet-destinations hopper over adressen, men krever `ownership` på toppnivå (`self_custodied`, eller `custodial` med et custodian-navn).
+- Fiat-destinations krever mottakerens fullstendige `address` (gate, by, postnummer, land) **før** opprettelse. Adresser i De forente arabiske emirater (`AE`) har ikke postnummer, så utelat `postalCode` for dem. Manglende deler feiler med `422 recipient_address_required`. Wallet-destinations hopper over adressen, men krever `ownership` på toppnivå (`self_custodied`, eller `custodial` med et custodian-navn).
 - Nøyaktighet i mottakernavnet er viktig: mottakerbanker matcher kontoens **juridiske** navn. Send eksakt juridisk fornavn pluss etternavn eller firmanavn, ikke et visnings-kallenavn.
 - Feltskjemaer per metode for destinations finnes i OpenAPI-spesifikasjonen.
 
@@ -477,12 +477,12 @@ v3-sandboxen simulerer gjennomgangsløkken fra ende til ende: opprett en task, s
 
 ### 2.9 Eldre endepunkter uten v3-erstatning
 
-Disse har ingen v3-erstatning. De fleste forblir uendret på v1 (behold de eksisterende kallene dine); to trekkes tilbake helt (se Disposisjon):
+Disse har ingen v3-erstatning. Alle unntatt det siste trekkes tilbake innen 24. desember 2026, når v1 avsluttes (se Disposisjon):
 
 | Endepunkt | Disposisjon |
 | --- | --- |
-| `GET /v1/merchant-kyb/creation-gate`, `POST /v1/merchant-kyb/{customerId}/submit`, `POST /v1/merchant-kyb/parked-url`, `POST /v1/merchant-kyb/upload-token` | Din egen merchant-KYB-onboarding (ikke kunde-KYB), uendret på v1 |
-| `POST /v1/merchant-wallets/get-or-create` | Merchant-treasury-wallet-hjelper, uendret på v1 |
+| `GET /v1/merchant-kyb/creation-gate`, `POST /v1/merchant-kyb/{customerId}/submit`, `POST /v1/merchant-kyb/parked-url`, `POST /v1/merchant-kyb/upload-token` | Onboarding av din egen virksomhet (ikke kunde-KYB). Utgått sammen med v1, fullfør den i dashbordet |
+| `POST /v1/merchant-wallets/get-or-create` | Merchant-treasury-wallet-hjelper. Utgått |
 | `GET /v1/meta/accounts/relationships` | Utgått, recipient `relationship`-enumet er fast og dokumentert inline (2.5) |
 | `GET /v1/meta/kyb/documents` | Utgått, v3-tasks deklarerer de påkrevde dokumentene per sak via `requirements[]` (2.3); det finnes ingen statisk katalog |
 | `GET /statecharts` (pluss `/{machineId}`, `/{machineId}/svg`, `/explorer`, `/validate`) | Versjonsuavhengige offentlige referansesider for tilstandsmaskiner, uendret |
