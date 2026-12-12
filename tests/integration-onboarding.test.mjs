@@ -470,6 +470,7 @@ test("selection and hosted-session guidance names only response fields defined b
     "name",
     "currencies",
     "countries",
+    "destinationTypes",
     "directions",
     "availability",
     "eligibility",
