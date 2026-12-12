@@ -411,6 +411,25 @@ test("capability onboarding follows discovery, request, requirements, and readin
   assert.doesNotMatch(text, /\/v3\/sandbox\/customers\/\{customerId\}\/verification/);
 });
 
+test("the upload guide and task reference agree on document limits", () => {
+  const guide = readPage("integration/onboarding/capabilities-and-requirements");
+  const constraints = openapi.components.schemas.DocumentRequirementRequest.properties.constraints;
+  for (const field of [
+    "maxSizeBytes",
+    "maxTotalSizeBytes",
+    "issuingCountriesByDocumentType",
+    "driversLicenseIssuingCountries",
+  ]) {
+    assert.ok(guide.includes(`\`request.constraints.${field}\``), field);
+    assert.ok(constraints.properties[field], field);
+    assert.ok(!constraints.required?.includes(field), field);
+  }
+  for (const field of ["maxSizeBytes", "maxTotalSizeBytes"]) {
+    assert.equal(constraints.properties[field].type, "integer");
+    assert.equal(constraints.properties[field].minimum, 1);
+  }
+});
+
 test("capability request, document upload, and text submission examples validate", () => {
   const text = readPage("integration/onboarding/capabilities-and-requirements");
   const examples = curlExamples("integration/onboarding/capabilities-and-requirements", text);
