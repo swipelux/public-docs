@@ -2,19 +2,19 @@ import { createHash } from "node:crypto";
 import { syntheticExampleChanges } from "./synthetic-examples.mjs";
 
 export const SOURCE_SHA256 =
-  "ca9792071354829cf71641829a468e17c46a924562d3ecdb8ea9e63704621274";
-export const SOURCE_BASENAME = "openapi-v3-9ad13e5.json";
+  "2bb8580d96b9dcfcbd7fdf4eade92e38d2e2b2c8156871cf17d1009d76b5cc73";
+export const SOURCE_BASENAME = "openapi-v3-ed00dc3.json";
 export const SOURCE_REPOSITORY = "swipelux/wallet-infrastructure";
-export const SOURCE_COMMIT = "9ad13e57d317d988e926b98698da89ede0bff39c";
+export const SOURCE_COMMIT = "ed00dc3a64b322615dd148c2ac37d159346c2885";
 export const SOURCE_ROUTE = "/openapi-v3.json";
 export const EXPECTED_OUTPUT_SHA256 =
-  "753213e42dc3c8e3d9ef6173b165e758e813c69782c2dab27860594a54314a24";
+  "50b0bea1c54b78ca199ffd6d1b6dc701bc3b1a356d9164f6779c88d64dc52bf9";
 export const EXPECTED_COVERAGE_SHA256 =
-  "0558dd8ade2266f5468f223dd4d9a27bafbd991abb0294bd5518c29fa14b9924";
+  "457ec855b828acb3d0feb71ce92e921e5a5894e9d0948c3b63b25ccc2b785211";
 export const EXPECTED_TRANSFORMATIONS_SHA256 =
-  "11966ed933b9af1354e43e3256afc8439b33d7b6fd385171c512d51ac1515134";
+  "5869fc4a5593a5984cc42a4511b8b27eb7c1a0d4e0d58773d523b9378613ef03";
 // Public API preparation timestamp, normalized to UTC whole seconds.
-export const APPROVED_GENERATED_AT = "2026-12-12T22:44:55.000Z";
+export const APPROVED_GENERATED_AT = "2026-12-13T18:29:45.000Z";
 export const HTTP_METHODS = new Set([
   "get",
   "post",
@@ -86,8 +86,8 @@ const PLAIN_LANGUAGE_REWRITES = Object.freeze([
   },
   {
     pointer: "/paths/~1v3~1customers~1{customerId}/patch/description",
-    from: "Deep-merges canonical customer facts. Arrays replace atomically, null clears nullable facts, metadata merges by key, and related-party ids upsert in place.",
-    to: "Deep-merges the supplied customer fields. Arrays are replaced whole, null clears nullable fields, metadata merges by key, and related parties are upserted by id.",
+    from: "Deep-merges canonical customer facts. Arrays replace atomically, except the customer's taxIdentifiers and industryClassifications, whose entries replace only the held entries they name; null clears nullable facts, metadata merges by key, and related-party ids upsert in place.",
+    to: "Deep-merges the supplied customer fields. Arrays are replaced whole, except `taxIdentifiers` and `industryClassifications`: a tax ID entry replaces the held entries of its country, an industry entry replaces the held entries of its kind, entries you do not send are kept, and an empty array clears the list. Null clears nullable fields, metadata merges by key, and related parties are upserted by id.",
   },
   {
     pointer: "/paths/~1v3~1customers~1{customerId}/delete/description",
