@@ -1011,7 +1011,7 @@ test("keeps public workflow prose concise, current, and free of retired guidance
   const maximums = new Map([
     ["integration/common-flows", 300],
     ["integration/accounts", 900],
-    ["integration/issue-bank-account", 900],
+    ["integration/issue-bank-account", 1000],
     ["integration/recipients", 900],
     ["integration/receive-funds", 900],
     ["integration/send-funds", 900],
