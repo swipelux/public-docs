@@ -61,6 +61,7 @@ const INTEGRATION_GROUPS = [
       "integration/recipients",
       "integration/receive-funds",
       "integration/send-funds",
+      "integration/developer-fees",
       "integration/quotes-and-transfers",
     ],
   },
@@ -289,6 +290,7 @@ const LOCALIZED_INTEGRATION_GROUPS = INTEGRATION_GROUPS.map((group) => ({
     (page) =>
       page !== "integration/errors" &&
       page !== "integration/ai-agents" &&
+      page !== "integration/developer-fees" &&
       !page.startsWith("integration/payment-methods/"),
   ),
 })).filter(({ pages }) => pages.length > 0);

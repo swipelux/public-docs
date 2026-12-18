@@ -35,6 +35,7 @@ const INTEGRATION_GROUPS = [
       "integration/recipients",
       "integration/receive-funds",
       "integration/send-funds",
+      "integration/developer-fees",
       "integration/quotes-and-transfers",
     ],
   },
@@ -78,7 +79,7 @@ function page(route) {
   return read(`${route}.mdx`);
 }
 
-test("publishes the approved 26-page Integration journey", () => {
+test("publishes the approved 27-page Integration journey", () => {
   const integration = getDefaultNavigation(config.navigation).tabs.find(
     ({ tab }) => tab === "Integration Docs",
   );
@@ -86,7 +87,7 @@ test("publishes the approved 26-page Integration journey", () => {
     integration?.groups.filter(({ hidden }) => !hidden),
     INTEGRATION_GROUPS,
   );
-  assert.equal(INTEGRATION_PAGES.length, 26);
+  assert.equal(INTEGRATION_PAGES.length, 27);
 
   for (const route of INTEGRATION_PAGES) {
     assert.equal(existsSync(`${route}.mdx`), true, `${route}.mdx must exist`);

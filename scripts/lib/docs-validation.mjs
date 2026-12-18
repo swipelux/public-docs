@@ -14,6 +14,7 @@ export const SOURCE_COMMIT =
 export const ENGLISH_ONLY_NAVIGATION_PAGES = Object.freeze([
   "integration/errors",
   "integration/ai-agents",
+  "integration/developer-fees",
   "integration/payment-methods/overview",
   "integration/payment-methods/usd",
   "integration/payment-methods/eur",
@@ -54,6 +55,7 @@ export const CANONICAL_NAVIGATION_PAGES = Object.freeze([
   "integration/recipients",
   "integration/receive-funds",
   "integration/send-funds",
+  "integration/developer-fees",
   "integration/quotes-and-transfers",
   "integration/payment-methods/overview",
   "integration/payment-methods/usd",
