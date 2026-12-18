@@ -17,6 +17,7 @@ const PAGES = [
   "integration/recipients",
   "integration/receive-funds",
   "integration/send-funds",
+  "integration/developer-fees",
   "integration/quotes-and-transfers",
 ];
 
@@ -38,6 +39,7 @@ const VISIBLE_IDEMPOTENCY_KEYS = new Map([
     "integration/send-funds",
     ["payout-account-001", "payout-quote-001", "payout-transfer-001"],
   ],
+  ["integration/developer-fees", ["account-fee-001"]],
   [
     "integration/quotes-and-transfers",
     ["quote-create-001", "transfer-create-001"],
@@ -90,6 +92,14 @@ const REQUIRED_OPERATIONS = new Map([
       ["post", "/v3/quotes"],
       ["post", "/v3/transfers"],
       ["get", "/v3/transfers/{transferId}"],
+    ],
+  ],
+  [
+    "integration/developer-fees",
+    [
+      ["put", "/v3/customers/{customerId}/accounts/{accountId}/fees"],
+      ["get", "/v3/customers/{customerId}/accounts/{accountId}/fees"],
+      ["post", "/v3/quotes"],
     ],
   ],
   [
@@ -252,6 +262,21 @@ const EXAMPLES = Object.freeze({
     destinationId: "${RECIPIENT_DESTINATION_ID}",
     out: { amount: "100.00", currency: "USD" },
   },
+  accountFee: {
+    breakdown: { developer: { fixed: "1.00", bips: 50 } },
+  },
+  zeroFeePayoutQuote: {
+    customerId: "${CUSTOMER_ID}",
+    capabilityId: "${CAPABILITY_ID}",
+    in: {
+      amount: "150.00",
+      currency: "USDC",
+      accountId: "${SOURCE_WALLET_ID}",
+    },
+    destinationId: "${PAYOUT_DESTINATION_ID}",
+    out: { currency: "USD" },
+    fees: { breakdown: { developer: { fixed: "0.00", bips: 0 } } },
+  },
   transfer: { quoteId: "${QUOTE_ID}" },
 });
 
@@ -271,6 +296,8 @@ const BODY_CASES = [
   ["integration/send-funds", "post", "/v3/customers/{customerId}/accounts", EXAMPLES.externalBank],
   ["integration/send-funds", "post", "/v3/quotes", EXAMPLES.payoutQuote],
   ["integration/send-funds", "post", "/v3/transfers", EXAMPLES.transfer],
+  ["integration/developer-fees", "put", "/v3/customers/{customerId}/accounts/{accountId}/fees", EXAMPLES.accountFee],
+  ["integration/developer-fees", "post", "/v3/quotes", EXAMPLES.zeroFeePayoutQuote],
   ["integration/quotes-and-transfers", "post", "/v3/quotes", EXAMPLES.exactInQuote],
   ["integration/quotes-and-transfers", "post", "/v3/quotes", EXAMPLES.exactOutQuote],
   ["integration/quotes-and-transfers", "post", "/v3/transfers", EXAMPLES.transfer],
@@ -1015,6 +1042,7 @@ test("keeps public workflow prose concise, current, and free of retired guidance
     ["integration/recipients", 900],
     ["integration/receive-funds", 900],
     ["integration/send-funds", 900],
+    ["integration/developer-fees", 900],
     ["integration/quotes-and-transfers", 900],
   ]);
   for (const page of PAGES) {

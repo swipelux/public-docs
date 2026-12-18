@@ -1,0 +1,132 @@
+---
+title: "Charge your own fee"
+description: "Add a developer fee to a customer account so each pay-in and payout that uses it pays you a fixed amount, a percentage, or both, into your own wallet."
+---
+
+A developer fee is your charge on a customer's payments, on top of the Swipelux fee. You set it per customer account through the API. Swipelux deducts it from each payment that uses the account and sends it to a wallet your business owns.
+
+## How the fee is calculated
+
+A developer fee has two parts, and you can use either or both:
+
+| Field | Meaning |
+| --- | --- |
+| `fixed` | A fixed amount per payment in the account's currency, as a decimal string with at most 2 decimal places, for example `"1.00"`. |
+| `bips` | A percentage in basis points, from `0` to `9999`. `100` means 1%, and `50` means 0.50%. |
+
+The fee for one payment is `fixed` plus `bips` of the payment amount, with the percentage rounded up to the next cent. For example, `"fixed": "0.50"` and `"bips": 25` on 150.00 is 0.50 + 0.375, so the fee is 0.88.
+
+The fee applies to the account the payment uses:
+
+| Payment | Account that carries the fee |
+| --- | --- |
+| Quoted pay-in | The destination wallet in `destinationId` |
+| Deposit to an issued bank account | The issued bank account |
+| Payout | The source wallet in `in.accountId` |
+
+## Before you start
+
+Swipelux pays developer fees into a wallet that belongs to your own business, the business you verified for your Swipelux account. That wallet must be on the same network as the customer's wallet, or, for an issued bank account, as its settlement wallet. For a payout, it must also be in the stablecoin the payout spends.
+
+To open a wallet for your business on a network, go to **Balances** in the merchant panel, choose **Pay in**, and pick the network under **Arrives in**. The panel opens your business wallet on that network if you do not have one yet.
+
+Without that wallet, setting a fee above zero returns `422` [`developer_fee_invalid`](/integration/errors#developer-fee-invalid). A payout quote from an account with a fee returns the same error when your business has no wallet for that stablecoin and network.
+
+## Set the fee on an account
+
+Set the fee with [`PUT /v3/customers/{customerId}/accounts/{accountId}/fees`](/api-reference/accounts/put-v3-customers-by-customer-id-accounts-by-account-id-fees). Each request replaces the account's whole fee, so send one request per account. The merchant panel does not set developer fees.
+
+```http Request headers
+X-API-Key: ${SWIPELUX_API_KEY}
+Idempotency-Key: account-fee-001
+Content-Type: application/json
+```
+
+```json Request body
+{
+  "breakdown": {
+    "developer": {
+      "fixed": "1.00",
+      "bips": 50
+    }
+  }
+}
+```
+
+```json Response
+{
+  "data": {
+    "accountId": "acc_3eG7xN2pQ4rT8mA1sL6dVc",
+    "breakdown": {
+      "developer": {
+        "fixed": "1.00",
+        "bips": 50
+      }
+    }
+  }
+}
+```
+
+Read the current fee with [`GET /v3/customers/{customerId}/accounts/{accountId}/fees`](/api-reference/accounts/get-v3-customers-by-customer-id-accounts-by-account-id-fees). `breakdown.developer` is `null` when the account has no fee. To stop charging, set `fixed` to `"0.00"` and `bips` to `0`.
+
+## What the customer receives
+
+The developer fee and the Swipelux fee both come out of the payment. The quote lists them in `fees`: your fee has `beneficiary: "developer"` and the rule that produced it, and the Swipelux fee has `beneficiary: "service"`. In this pay-in quote, 150.00 USD becomes 145.00 USDC after a 0.88 developer fee and a 4.12 service fee:
+
+```json Quote response excerpt
+{
+  "in": { "amount": "150.00", "currency": "USD" },
+  "out": { "amount": "145.00", "currency": "USDC", "network": "base" },
+  "fees": [
+    {
+      "beneficiary": "developer",
+      "amount": "0.88",
+      "currency": "USDC",
+      "rule": { "fixed": "0.50", "bips": 25 }
+    },
+    { "beneficiary": "service", "amount": "4.12", "currency": "USDC" }
+  ]
+}
+```
+
+Show your customer the quote's amounts and fees rather than calculating them yourself.
+
+## Change the fee for one quote
+
+Send `fees.breakdown.developer` in [`POST /v3/quotes`](/api-reference/money-movement/post-v3-quotes) to replace the account's fee for that quote only. This quote charges no developer fee:
+
+```json Request body
+{
+  "customerId": "${CUSTOMER_ID}",
+  "capabilityId": "${CAPABILITY_ID}",
+  "in": {
+    "amount": "150.00",
+    "currency": "USDC",
+    "accountId": "${SOURCE_WALLET_ID}"
+  },
+  "destinationId": "${PAYOUT_DESTINATION_ID}",
+  "out": {
+    "currency": "USD"
+  },
+  "fees": {
+    "breakdown": {
+      "developer": { "fixed": "0.00", "bips": 0 }
+    }
+  }
+}
+```
+
+## Payments that cannot carry a fee
+
+Some payments accept only a zero developer fee. When the account has a fee, quote them with a zero override as shown above:
+
+- **Card and Apple Pay pay-ins.** A fee above zero returns `422` [`developer_fee_invalid`](/integration/errors#developer-fee-invalid).
+- **Pix payouts.** A fee above zero returns `400` [`validation_error`](/integration/errors#validation-error). See [Pix payouts](/integration/send-funds#pix-payouts).
+- **Other bank payouts on a route that cannot charge the fee.** The quote returns `400` [`validation_error`](/integration/errors#validation-error), and its `detail` asks you to remove the developer fee.
+- **Wallet-to-wallet `stablecoin_transfers` moves.** Any fee above zero returns `422` [`amount_not_deliverable`](/integration/errors#amount-not-deliverable).
+
+## When you are paid
+
+Swipelux sends the developer fee to your business wallet as part of settling each payment.
+
+Next, set a fee on a customer wallet and create a quote in [Receive funds](/integration/receive-funds) or [Send funds](/integration/send-funds) to see it in `fees`.
