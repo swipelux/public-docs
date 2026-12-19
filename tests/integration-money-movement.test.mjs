@@ -847,6 +847,15 @@ test("anchors account ownership and pooled assignment in OpenAPI", () => {
   );
 });
 
+test("the API reference accepts the Lead Bank RTP account in the USD guide", () => {
+  const validation = openApiValidator.validateRequestBody(
+    "post",
+    "/v3/customers/{customerId}/accounts",
+    materializeBody({ ...EXAMPLES.issuedBank, method: "rtp", institution: "lead_bank" }),
+  );
+  assert.equal(validation.valid, true, JSON.stringify(validation.errors));
+});
+
 test("common flows compares the three developer outcomes without implementation prose", () => {
   const text = readPage("integration/common-flows");
   assert.equal((text.match(/<Card\b/g) ?? []).length, 3);
