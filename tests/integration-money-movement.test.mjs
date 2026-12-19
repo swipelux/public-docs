@@ -847,13 +847,27 @@ test("anchors account ownership and pooled assignment in OpenAPI", () => {
   );
 });
 
-test("the API reference accepts the Lead Bank RTP account in the USD guide", () => {
-  const validation = openApiValidator.validateRequestBody(
-    "post",
-    "/v3/customers/{customerId}/accounts",
-    materializeBody({ ...EXAMPLES.issuedBank, method: "rtp", institution: "lead_bank" }),
-  );
-  assert.equal(validation.valid, true, JSON.stringify(validation.errors));
+test("the USD guide uses one Lead Bank account and a shared recipient destination for two payout methods", () => {
+  const text = readPage("integration/payment-methods/usd");
+  assert.match(text, /`instant_payment_named`/);
+  assert.match(text, /`rtp_pooled`/);
+  assert.match(text, /`rtp_named`/);
+  assert.match(text, /listing accounts,.*`method=instant_payment`.*`method=rtp`.*Lead Bank/i);
+  assert.match(text, /listing capabilities or transfers,.*`method=instant_payment` for Lead Bank.*`method=rtp` for Citi/i);
+  assert.match(text, /250,000 USD/);
+  assert.match(text, /50,000 USD/);
+  const validate = (path, body) => {
+    const validation = openApiValidator.validateRequestBody("post", path, materializeBody(body));
+    assert.equal(validation.valid, true, JSON.stringify(validation.errors));
+  };
+  for (const method of ["instant_payment", "rtp"]) {
+    validate("/v3/customers/{customerId}/accounts", { ...EXAMPLES.issuedBank, method, institution: "lead_bank" });
+  }
+  validate("/v3/customers/{customerId}/recipients/{recipientId}/destinations", { ...EXAMPLES.bankDestination, type: "rtp" });
+  const quotes = [...text.matchAll(/```json\n([\s\S]*?)\n```/g)].map((match) => JSON.parse(match[1]));
+  assert.deepEqual(quotes.map(({ capabilityId }) => capabilityId), ["instant_payment_named", "rtp_pooled"]);
+  assert.equal(quotes[0].destinationId, quotes[1].destinationId);
+  for (const quote of quotes) validate("/v3/quotes", quote);
 });
 
 test("common flows compares the three developer outcomes without implementation prose", () => {
