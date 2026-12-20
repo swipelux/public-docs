@@ -853,7 +853,8 @@ test("the USD guide uses one Lead Bank account and a shared recipient destinatio
   assert.match(text, /`rtp_pooled`/);
   assert.match(text, /`rtp_named`/);
   assert.match(text, /listing accounts,.*`method=instant_payment`.*`method=rtp`.*Lead Bank/i);
-  assert.match(text, /listing capabilities or transfers,.*`method=instant_payment` for Lead Bank.*`method=rtp` for Citi/i);
+  assert.match(text, /listing capabilities or transfers,.*`method=instant_payment` for named.*`method=rtp` for pooled RTP/i);
+  assert.match(text, /older named RTP.*`instant_payment_named`.*RTP only/i);
   assert.match(text, /250,000 USD/);
   assert.match(text, /50,000 USD/);
   const validate = (path, body) => {
