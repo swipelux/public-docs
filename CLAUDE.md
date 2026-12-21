@@ -9,7 +9,7 @@ This repository contains the Mintlify source for Swipelux public documentation. 
 - Read policy content from that commit, not from uncommitted files in the source repository.
 - One departure, by company decision in November 2026: that commit calls Swipelux OU an EU-licensed VASP. The published pages say Swipelux Inc is a technology company and the exchange of virtual assets is performed by licensed third-party providers. Do not restore the source's licensing wording.
 
-## Content boundaries
+## Documentation scope
 
 - Publish only API v3. v1 and v2 must not appear in published content.
 - Publish the compliance Knowledge Base (`knowledge-base/compliance/`) in English only. Do not add translated copies: they went stale and kept a licence claim the company had withdrawn.
