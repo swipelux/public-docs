@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
+import { TRANSLATED_LOCALES } from "../scripts/lib/docs-validation.mjs";
 import { assertPages, readPage } from "./helpers/content.mjs";
 import { createOpenApiValidator } from "./helpers/openapi-validation.mjs";
 
@@ -564,4 +565,54 @@ test("onboarding pages keep public-only language and root-relative links", () =>
       assert.doesNotMatch(href, /\.mdx?(?:$|[?#])/i);
     }
   }
+});
+
+test("documents uploads for a related party in every locale", () => {
+  const guideRoute = "integration/onboarding/capabilities-and-requirements";
+  for (const prefix of ["", ...TRANSLATED_LOCALES.map((locale) => `${locale}/`)]) {
+    const guide = readPage(`${prefix}${guideRoute}`);
+    const upload = guide
+      .split("\n")
+      .find((line) => line.includes('`--form "relatedPartyId=${RELATED_PARTY_ID}"`'));
+    assert.ok(upload, `${prefix}${guideRoute}.mdx must show relatedPartyId on the upload`);
+    for (const value of ["`400 validation_error`", "`related_party`", "`/relatedPartyId`"]) {
+      assert.ok(upload.includes(value), `${prefix}${guideRoute}.mdx must name ${value}`);
+    }
+    const uploadHeading = guide.search(/^### .*(?:Upload documents|\{#upload-documents\})$/m);
+    assert.ok(
+      uploadHeading >= 0 && guide.indexOf(upload) > uploadHeading,
+      `${prefix}${guideRoute}.mdx must explain relatedPartyId under Upload documents`,
+    );
+
+    const reuse = guide.match(
+      /^### .*(?:Reused profile evidence|\{#reused-profile-evidence\})\n([\s\S]*?)\n### /m,
+    )?.[1];
+    assert.ok(reuse, `${prefix}${guideRoute}.mdx must keep the reused evidence section`);
+    assert.ok(
+      reuse.includes("](#upload-documents)"),
+      `${prefix}${guideRoute}.mdx must say a related party's document is reused only for that party`,
+    );
+
+    const entry = readPage(`${prefix}api-reference/versioning/changelog`)
+      .split("\n")
+      .find(
+        (line) =>
+          line.includes("`POST /v3/customers/{customerId}/documents`") &&
+          line.includes("`relatedPartyId`"),
+      );
+    assert.ok(entry, `${prefix}changelog.mdx must announce relatedPartyId on uploads`);
+    for (const value of ["`storageKey`", "`taskId`", "`400 validation_error`", "`related_party`", "`/relatedPartyId`"]) {
+      assert.ok(entry.includes(value), `${prefix}changelog.mdx must name ${value}`);
+    }
+    assert.ok(
+      entry.includes(`(/${prefix}${guideRoute}#upload-documents)`),
+      `${prefix}changelog.mdx must link to its own upload guide`,
+    );
+
+    const row = readPage(`${prefix}api-reference/versioning/migrate-to-v3`)
+      .split("\n")
+      .find((line) => line.includes("shareholders/{shareholderId}/documents"));
+    assert.ok(row?.includes("`relatedPartyId`"), `${prefix}migrate-to-v3.mdx must map shareholder documents to relatedPartyId`);
+  }
+  assert.doesNotMatch(readPage(guideRoute), /related-party documents are not reused/i);
 });
