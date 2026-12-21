@@ -616,3 +616,57 @@ test("documents uploads for a related party in every locale", () => {
   }
   assert.doesNotMatch(readPage(guideRoute), /related-party documents are not reused/i);
 });
+
+test("documents a document's related party and business verification files in every locale", () => {
+  const guideRoute = "integration/onboarding/capabilities-and-requirements";
+  const archivePath = "/v3/customers/{customerId}/documents/{documentId}";
+  const archiveRoute = `\`DELETE ${archivePath}\``;
+  const archiveLink = `[${archiveRoute}](${coverageOperation("delete", archivePath).href})`;
+  for (const prefix of ["", ...TRANSLATED_LOCALES.map((locale) => `${locale}/`)]) {
+    const guide = readPage(`${prefix}${guideRoute}`);
+    const upload = guide
+      .split("\n")
+      .find((line) => line.includes('`--form "relatedPartyId=${RELATED_PARTY_ID}"`'));
+    assert.ok(
+      upload?.includes("`null`"),
+      `${prefix}${guideRoute}.mdx must say a document returns relatedPartyId or null`,
+    );
+
+    const reuse = guide.match(
+      /^### .*(?:Reused profile evidence|\{#reused-profile-evidence\})\n([\s\S]*?)\n### /m,
+    )?.[1];
+    for (const value of ["`relatedPartyId`", "`409 conflict`", archiveLink]) {
+      assert.ok(
+        reuse?.includes(value),
+        `${prefix}${guideRoute}.mdx must name ${value} for a business verification file`,
+      );
+    }
+
+    const changelog = readPage(`${prefix}api-reference/versioning/changelog`);
+    const entries = changelog.split('<Update label="2026-12-21"');
+    assert.equal(entries.length, 2, `${prefix}changelog.mdx must keep one 2026-12-21 entry`);
+    const lines = entries[1].slice(0, entries[1].indexOf("</Update>")).split("\n");
+
+    const field = lines.find((line) => line.includes("`404 related_party_not_found`"));
+    for (const value of ["`relatedPartyId`", "`null`", `(/${prefix}${guideRoute}#upload-documents)`]) {
+      assert.ok(field?.includes(value), `${prefix}changelog.mdx must name ${value} on document resources`);
+    }
+
+    const reused = lines.find((line) =>
+      line.includes(`(/${prefix}${guideRoute}#reused-profile-evidence)`),
+    );
+    assert.ok(
+      reused?.includes("`relatedPartyId`"),
+      `${prefix}changelog.mdx must announce reuse of business verification files`,
+    );
+
+    const archive = lines.find((line) => line.includes(archiveRoute));
+    for (const value of ["`409 conflict`", "`409 document_in_use`"]) {
+      assert.ok(archive?.includes(value), `${prefix}changelog.mdx must name ${value} on the archive route`);
+    }
+  }
+  assert.doesNotMatch(
+    readPage("api-reference/versioning/changelog"),
+    /the response is unchanged/i,
+  );
+});
