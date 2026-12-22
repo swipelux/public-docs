@@ -284,6 +284,21 @@ Only missing or incompatible values stay actionable. Reuse does not approve the 
 
 For a document request about a related party, Swipelux can also reuse a matching file it already holds for that party from the customer's business verification. Once a task answer references the file, the file appears in the customer's document list with that party's `relatedPartyId`, and you can read and download it. [`DELETE /v3/customers/{customerId}/documents/{documentId}`](/api-reference/documents/delete-v3-customers-by-customer-id-documents-by-document-id) returns `409 conflict` for such a file and never archives it.
 
+#### Offer files the customer already uploaded
+
+When a document requirement is still `action_required`, check for a suitable stored file before you ask the customer for a new one. Add `documentCandidatesFor` with the requirement ID to the task read:
+
+```http Find reusable documents
+GET /v3/customers/${CUSTOMER_ID}/tasks/${TASK_ID}?documentCandidatesFor=${REQUIREMENT_ID}
+X-API-Key: ${SWIPELUX_API_KEY}
+```
+
+This read needs the `customers:read` permission in addition to `accounts:read`. If the requirement offers alternatives, also send `documentAlternativeKey` with the key of the document alternative.
+
+Each entry in `data.documentCandidates.candidates` has a `documentId` that you can submit in an [API answer](#api-answers) without uploading the file again. Collect any metadata listed in `missingMetadata`. Confirm fields listed in `conflictingMetadata` with the customer, because earlier submissions gave different values. A request may still need companion pages, such as the back of an ID.
+
+The list covers only files that belong to the task's subject. It can leave out a file that you uploaded but never submitted. It is empty when the task or the requirement is not `action_required`. A listed file is not submitted or approved: you still submit it, and Swipelux still reviews it.
+
 ### Render requirements
 
 Build forms from the metadata each requirement returns rather than from requirement keys. A requirement can include an optional short `title`, and every `request` includes a `prompt` to show beneath the heading.
@@ -378,7 +393,11 @@ Before you import, set up sharing with your identity verification provider:
 2. For live verifications, generate a share token for Swipelux with recipient client ID (`forClientId`) `swipelux.com_21030`. You can generate it through Sumsub's API or on the applicant's page in your Sumsub dashboard. Both give the same kind of token, and Swipelux accepts either.
 3. Send the token to Swipelux before it expires. Share tokens are opaque, single-use, at most 1,024 UTF-8 bytes, and expire after 20 minutes by default. Treat each token as a credential.
 
-The task must be an individual intake task and offer the hosted verification session as a submission method. The session must have `type: "identity_verification"` and `status: "action_required"`. If the customer opened the hosted link but never submitted it, the import replaces that unsubmitted verification. The import is refused when the customer already submitted a verification through the hosted link, a verification for the customer is in review or decided, an earlier import was made for the customer, or another import is running. Then call `POST /v3/customers/{customerId}/tasks/{taskId}/verification-sessions/{verificationSessionId}/share-token`. The request needs the same `accounts:write`, `customers:read`, and `customers:write` permissions as task submissions, plus an `Idempotency-Key`:
+The task must be an individual intake task and offer the hosted verification session as a submission method. The session must have `type: "identity_verification"` and `status: "action_required"`. If the customer opened the hosted link but never submitted it, the import replaces that unsubmitted verification. The import is refused when the customer already submitted a verification through the hosted link, a verification for the customer is in review or decided, an earlier import was made for the customer, or another import is running.
+
+Before you offer an import, read `verificationStarted` on the session in the task's `verificationSessions`. While it is `true`, an import returns `409 verification_already_started`, so continue through the existing session. A value of `false` does not guarantee that the import succeeds.
+
+Then call `POST /v3/customers/{customerId}/tasks/{taskId}/verification-sessions/{verificationSessionId}/share-token`. The request needs the same `accounts:write`, `customers:read`, and `customers:write` permissions as task submissions, plus an `Idempotency-Key`:
 
 ```json Request body
 {
@@ -442,6 +461,20 @@ A document answer must include at least one file that was not already returned f
 Some document requests limit file size. `request.constraints.maxSizeBytes` caps each file. `request.constraints.maxTotalSizeBytes` caps the combined size of all files in one answer. When the files together exceed it, Swipelux refuses the answer with `400 validation_error` and a pointer to that answer's `documentIds`. Reduce the file sizes and include every required side of the document.
 
 Before uploading a document, check `request.constraints.issuingCountriesByDocumentType`. If your document type appears there, its issuing country must be on the list for that type. For a driver’s license, also check `request.constraints.driversLicenseIssuingCountries` if present. When either restriction applies, send the issuing country’s two-letter code as `issuingCountry` in `documentMetadata`. If your document does not qualify, choose another accepted type.
+
+Some requests, such as proof of address, limit the age of the document. When `request.constraints.maxIssueAgeDays` is present, each file must have been issued within that many days, and the answer must state each issue date as `issuedOn` in `documentMetadata`. Include exactly one entry per file:
+
+```json Document answer with an issue date
+{
+  "type": "document",
+  "documentIds": ["${DOCUMENT_ID}"],
+  "documentMetadata": [
+    { "documentId": "${DOCUMENT_ID}", "issuedOn": "2026-12-01" }
+  ]
+}
+```
+
+Swipelux refuses the answer when a date is missing, in the future, or too old. Check the date and the requirement's accepted document types before the customer uploads the file.
 
 To retrieve a stored file later, call [`GET /v3/customers/{customerId}/documents/{documentId}/download`](/api-reference/documents/get-v3-customers-by-customer-id-documents-by-document-id-download). Swipelux returns a `url` that downloads the file as an attachment and expires after one hour. Archived documents return `404`.
 
