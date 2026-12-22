@@ -598,7 +598,7 @@ test("documents uploads for a related party in every locale", () => {
       .find(
         (line) =>
           line.includes("`POST /v3/customers/{customerId}/documents`") &&
-          line.includes("`relatedPartyId`"),
+          line.includes("`/relatedPartyId`"),
       );
     assert.ok(entry, `${prefix}changelog.mdx must announce relatedPartyId on uploads`);
     for (const value of ["`storageKey`", "`taskId`", "`400 validation_error`", "`related_party`", "`/relatedPartyId`"]) {
@@ -615,6 +615,35 @@ test("documents uploads for a related party in every locale", () => {
     assert.ok(row?.includes("`relatedPartyId`"), `${prefix}migrate-to-v3.mdx must map shareholder documents to relatedPartyId`);
   }
   assert.doesNotMatch(readPage(guideRoute), /related-party documents are not reused/i);
+});
+
+test("documents subjectType on uploads and document resources in every locale", () => {
+  const guideRoute = "integration/onboarding/capabilities-and-requirements";
+  const refusal = ["`relatedPartyId`", "`taskId`", "`400 validation_error`", "`subject_type`", "`/subjectType`"];
+  const values = ["`customer`", "`related_party`", "`null`"];
+  for (const prefix of ["", ...TRANSLATED_LOCALES.map((locale) => `${locale}/`)]) {
+    const guide = readPage(`${prefix}${guideRoute}`).split("\n");
+    const party = guide.findIndex((line) => line.includes('`--form "relatedPartyId=${RELATED_PARTY_ID}"`'));
+    const upload = guide[party + 2];
+    for (const value of ['`--form "subjectType=customer"`', ...refusal, ...values]) {
+      assert.ok(upload?.includes(value), `${prefix}${guideRoute}.mdx must name ${value} after relatedPartyId`);
+    }
+
+    const lines = readPage(`${prefix}api-reference/versioning/changelog`)
+      .split("\n")
+      .filter((line) => line.includes("`subjectType`"));
+    assert.equal(lines.length, 2, `${prefix}changelog.mdx must announce subjectType on uploads and on document resources`);
+    const [sent, returned] = lines;
+    for (const value of ["`POST /v3/customers/{customerId}/documents`", "`storageKey`", "`customer`", ...refusal]) {
+      assert.ok(sent.includes(value), `${prefix}changelog.mdx must name ${value} for subjectType on uploads`);
+    }
+    for (const value of values) {
+      assert.ok(returned.includes(value), `${prefix}changelog.mdx must name ${value} for subjectType on documents`);
+    }
+    for (const line of lines) {
+      assert.ok(line.includes(`(/${prefix}${guideRoute}#upload-documents)`), `${prefix}changelog.mdx must link to its own upload guide`);
+    }
+  }
 });
 
 test("documents a document's related party and business verification files in every locale", () => {
