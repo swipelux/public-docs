@@ -168,12 +168,13 @@ const RISK_TIER_ITEMS = Object.freeze({
     "- **Other instruments that leverage blockchain technology on the UX/UI level**",
   ],
   "Conditional (Enhanced Due Diligence)": [
-    "- **Licensed Gambling:** Must hold valid license (e.g. local authorizations on the target markets)",
+    "- **Licensed Gambling:** Must hold valid license (e.g. local authorizations on the target markets), and may use Swipelux only for the company's own costs, such as salaries and suppliers",
     "- **Trading/CFD:** Must hold a financial investment license",
     "- **Wallet Orchestrators:** Must prove non-custodial, UX/UI-only status",
   ],
   "Prohibited (Rejected)": [
     "- **Unlicensed Gambling:** Any wagering without license",
+    "- **Payments of Gambling Customers:** Deposits, withdrawals, and winnings, with or without a license",
     "- **Adult Content:** Pornography or sexually explicit services",
     "- **Privacy Coins/Mixers:** Monero, Tornado Cash, or obfuscation tools",
     "- **Shell Entities:** Entities with no physical presence",
