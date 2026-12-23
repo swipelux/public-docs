@@ -412,6 +412,30 @@ test("capability onboarding follows discovery, request, requirements, and readin
   assert.doesNotMatch(text, /\/v3\/sandbox\/customers\/\{customerId\}\/verification/);
 });
 
+test("the guide offers existing files before uploading a new one for the task subject", () => {
+  const guide = readPage("integration/onboarding/capabilities-and-requirements");
+  const lookup = guide.indexOf('--url-query "documentCandidatesFor=${REQUIREMENT_ID}"');
+  const upload = guide.indexOf('--form "taskId=${TASK_ID}"');
+  assert.ok(lookup >= 0 && lookup < upload);
+  assert.match(guide, /409 idempotency_conflict/);
+  assert.match(guide, /429 rate_limited.*Retry-After/);
+  assert.doesNotMatch(guide, /upload it again to get a new document ID/);
+  const task = openapi.paths["/v3/customers/{customerId}/tasks/{taskId}"].get;
+  for (const name of ["documentCandidatesFor", "documentAlternativeKey"]) {
+    assert.ok(guide.includes(name));
+    assert.ok(task.parameters.some((param) => param.in === "query" && param.name === name));
+  }
+  const selection = openapi.components.schemas.CustomerTaskDetail.properties.documentCandidates;
+  const fields = selection.properties.candidates.items.properties;
+  for (const name of ["documentId", "missingMetadata", "conflictingMetadata"]) {
+    assert.ok(guide.includes(name));
+    assert.ok(Object.hasOwn(fields, name));
+  }
+  const schema = openapi.paths["/v3/customers/{customerId}/documents"].post.requestBody.content["multipart/form-data"].schema;
+  assert.equal(schema.properties.taskId.type, "string");
+  assert.equal(schema.properties.type.type, "string");
+});
+
 test("the upload guide and task reference agree on document limits", () => {
   const guide = readPage("integration/onboarding/capabilities-and-requirements");
   const constraints = openapi.components.schemas.DocumentRequirementRequest.properties.constraints;
