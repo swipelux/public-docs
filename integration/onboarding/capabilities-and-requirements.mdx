@@ -451,7 +451,22 @@ The panel sends the token to the same endpoint as the API, once, and the same el
 
 ### Upload documents
 
-When a requirement requests a document, upload it with [`POST /v3/customers/{customerId}/documents`](/api-reference/documents/post-v3-customers-by-customer-id-documents):
+Check for an existing file before asking the customer to upload one. Read the latest task and skip requirements already accepted or in review. For an open document requirement, set `REQUIREMENT_ID` to its `id`. Your key needs both `accounts:read` and `customers:read` for this lookup.
+
+```bash Find existing documents
+curl --request GET \
+  "${API_BASE}/v3/customers/${CUSTOMER_ID}/tasks/${TASK_ID}" \
+  --header "X-API-Key: ${SWIPELUX_API_KEY}" \
+  --url-query "documentCandidatesFor=${REQUIREMENT_ID}"
+```
+
+For a requirement with alternatives, also send `documentAlternativeKey` with the selected document alternative's key. Read `data.documentCandidates.candidates` and check that each file belongs to the correct person or company. A candidate is available for selection. It still needs to meet the request and pass review.
+
+- If a file fits, reuse its `documentId` in `answer.documentIds`. Check `missingMetadata` and `conflictingMetadata`. Confirm any missing or conflicting details with the customer and send the matching `documentMetadata` entry for that ID.
+- If another task asks for the same passport page, check its candidates too. Reuse the ID if the second task offers it and the file meets its format and page requirements.
+- If no candidate fits, check the documents you already uploaded before asking for a new file. For a new upload, set `DOCUMENT_TYPE` to a type the request accepts. Include `taskId` so the upload is associated with the correct person or company.
+
+Upload a new file with [`POST /v3/customers/{customerId}/documents`](/api-reference/documents/post-v3-customers-by-customer-id-documents):
 
 ```bash Upload document
 export DOCUMENT_PATH='/absolute/path/to/requested-document.pdf'
@@ -460,10 +475,14 @@ curl --request POST \
   "${API_BASE}/v3/customers/${CUSTOMER_ID}/documents" \
   --header "X-API-Key: ${SWIPELUX_API_KEY}" \
   --header "Idempotency-Key: customer-document-001" \
+  --form "taskId=${TASK_ID}" \
+  --form "type=${DOCUMENT_TYPE}" \
   --form "file=@${DOCUMENT_PATH}"
 ```
 
-Store the returned `data.id` as `DOCUMENT_ID` before submitting the answer that references it.
+Use a different `Idempotency-Key` for each new file. If the connection drops before you get a response, retry with the same key and unchanged file and fields. Reusing the key for a different request causes [`409 idempotency_conflict`](/integration/errors#idempotency-conflict).
+
+Store the returned `data.id` as `DOCUMENT_ID` before submitting your answer. Read the task again. Skip the requirement if its status is `in_review` or `accepted`. If it still needs an answer, reference the stored ID.
 
 When the file belongs to a related party, such as an owner or a director, add that party's ID to the upload as `relatedPartyId`, for example `--form "relatedPartyId=${RELATED_PARTY_ID}"`. The document then counts only for that party: Swipelux offers and reuses it only on requests about that party. When `relatedPartyId` does not name an active related party of this customer, the upload returns `400 validation_error` with a `related_party` error at `/relatedPartyId`, and Swipelux stores nothing. Each document resource carries the related party's ID as `relatedPartyId`, or `null` when the document names none, and keeps it after you archive that party.
 
@@ -471,7 +490,7 @@ When the file is the customer's own, such as a company's certificate of incorpor
 
 Every v3 document resource includes `contentSha256`, the SHA-256 digest of the stored file as `sha256:` followed by the lowercase hex digest. Two documents with the same digest are byte-identical. To check whether a file is one the customer already uploaded, for example a file a reviewer asked to replace, compute its SHA-256 before you upload it and compare it with `contentSha256` on the documents that the earlier submission's answers reference in `documentIds`. The field is `null` for documents stored before Swipelux recorded digests.
 
-A document answer must include at least one file that was not already returned for that request. When every file in the answer was returned in an earlier review, Swipelux refuses the answer with `documents_already_returned`. You can resend earlier files together with a new one. If a file was returned by mistake, upload it again to get a new document ID. The reviewer still sees the earlier decision.
+A document answer must include at least one file that was not already returned for that request. When every file in the answer was returned in an earlier review, Swipelux refuses the answer with `documents_already_returned`. You can resend earlier files together with a new one. Read the review feedback before asking for a replacement. If the reviewer returned a file by mistake, contact support with the task and document IDs.
 
 Some document requests limit file size. `request.constraints.maxSizeBytes` caps each file. `request.constraints.maxTotalSizeBytes` caps the combined size of all files in one answer. When the files together exceed it, Swipelux refuses the answer with `400 validation_error` and a pointer to that answer's `documentIds`. Reduce the file sizes and include every required side of the document.
 
@@ -519,7 +538,7 @@ curl --request POST \
 JSON
 ```
 
-Take every requirement ID and answer type from the latest task. If the API reports that the task changed, refetch it and rebuild the submission from the new revision.
+Take every requirement ID and answer type from the latest task. If you receive [`409 task_changed`](/integration/errors#task-changed), refetch the task and rebuild the submission from the new revision. Keep the document IDs that still fit. For `422 task_submission_incomplete`, check every open requirement, including any that your answers made required. Send the complete set with a new `Idempotency-Key` for the changed request. Reuse the document IDs.
 
 To give the Swipelux reviewer context, such as why a document does not exactly match the request, add an optional top-level `note` of up to 1000 characters. Swipelux trims leading and trailing whitespace and treats a blank note as absent. A note that contains a Swipelux form link returns `400`. Only Swipelux reviewers read the note. Reads of the submission or task do not return it, and webhooks do not include it.
 
@@ -639,7 +658,7 @@ A `person` related party with either role meets it, and it follows the same rule
 
 ## Track onboarding progress
 
-Swipelux sends no webhooks for tasks, submissions, or documents. Read the task with [`GET /v3/customers/{customerId}/tasks/{taskId}`](/api-reference/tasks/get-customer-task) to follow its review. For the application and the capability, subscribe to `application.status_changed` and `capability.status_changed`, or read them again.
+Swipelux sends no webhooks for tasks, submissions, or documents. Share one polling loop per task across your views. On [`429 rate_limited`](/integration/errors#rate-limited), wait at least the number of seconds in `Retry-After` before the next read. Read the task with [`GET /v3/customers/{customerId}/tasks/{taskId}`](/api-reference/tasks/get-customer-task) to follow its review. For the application and the capability, subscribe to `application.status_changed` and `capability.status_changed`, or read them again.
 
 | Stage | What shows it |
 | --- | --- |
