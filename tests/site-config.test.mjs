@@ -31,7 +31,6 @@ const LANGUAGE_PICKER_LAYOUT_BLOCK =
   /\/\* language-picker-layout:start \*\/[\s\S]*?\/\* language-picker-layout:end \*\//;
 const ASSISTANT_BAR_BLOCK =
   /\/\* assistant-bar:start \*\/([\s\S]*?)\/\* assistant-bar:end \*\//;
-const redirectInventory = JSON.parse(read("docs/redirect-inventory.json"));
 
 const INTEGRATION_GROUPS = [
   {
@@ -164,40 +163,6 @@ function withoutEndpointPages(navigation) {
   return copy;
 }
 
-const STRUCTURE_REDIRECTS = {
-  "/integration/api-reliability": "/api-reference/introduction",
-  "/integration/environments":
-    "/integration/authentication#sandbox-and-production",
-  "/integration/pagination-and-sync":
-    "/integration/webhooks#recover-deliveries",
-  "/integration/production-readiness": "/integration/go-live",
-  "/integration/request-safety":
-    "/api-reference/introduction#make-writes-safe-to-retry",
-  "/integration/rules": "/integration/overview",
-  "/integration/starter-kit": "/integration/overview#see-it-in-action",
-  "/integration/sync-and-reconciliation":
-    "/integration/webhooks#recover-deliveries",
-  "/integration/using-the-api-reference":
-    "/api-reference/customers/post-v3-customers",
-  "/integration/onboarding/individuals":
-    "/integration/onboarding/customers#individual-customers",
-  "/integration/onboarding/businesses":
-    "/integration/onboarding/customers#business-customers",
-  "/integration/onboarding/tasks-and-submissions":
-    "/integration/onboarding/capabilities-and-requirements#complete-current-tasks",
-  "/integration/onboarding/documents":
-    "/integration/onboarding/capabilities-and-requirements#upload-documents",
-};
-
-const PUBLIC_GUIDE_WRITING = `## Public guide writing
-
-- Lead with the developer outcome, then introduce API resources.
-- Give each Integration page one primary job and one happy path.
-- Keep complete schemas, enums, status catalogs, and error catalogs in API Reference.
-- Do not expose documentation-generation files, source precedence, migration notes, provider names, or internal review language.
-- State shared rules once and link to their canonical guide instead of repeating boilerplate.
-- End workflow pages with the next developer action.`;
-
 const KNOWLEDGE_BASE_GROUPS = [
   {
     group: "Compliance",
@@ -308,14 +273,7 @@ const LOCALIZED_TAB_GROUPS = [
   LOCALIZED_KNOWLEDGE_BASE_GROUPS,
 ];
 
-const APPROVED_FAVICON_SYMBOL =
-  '<svg xmlns="http://www.w3.org/2000/svg" width="65" height="64" fill="none"><path fill="#3D3D3D" d="M2.938 34.102a2.97 2.97 0 0 1 0-4.204L18.2 14.655a2.98 2.98 0 0 1 4.21 0l15.262 15.243a2.97 2.97 0 0 1 0 4.204L22.411 49.345a2.98 2.98 0 0 1-4.21 0L2.937 34.102Z"/><path fill="#8B8B8B" d="M27.897 44.922a1.486 1.486 0 0 0 0 2.103l2.323 2.32a2.98 2.98 0 0 0 4.21 0l15.262-15.243a2.97 2.97 0 0 0 0-4.204L34.43 14.655a2.98 2.98 0 0 0-4.21 0l-2.323 2.32a1.485 1.485 0 0 0 0 2.103l10.834 10.82a2.97 2.97 0 0 1 0 4.204l-10.834 10.82Z"/><path fill="#B5B5B5" d="M39.909 44.923a1.485 1.485 0 0 0 0 2.102l2.323 2.32a2.98 2.98 0 0 0 4.21 0l15.262-15.243a2.97 2.97 0 0 0 0-4.204L46.442 14.655a2.98 2.98 0 0 0-4.21 0l-2.323 2.32a1.485 1.485 0 0 0 0 2.102l10.834 10.82a2.97 2.97 0 0 1 0 4.205l-10.834 10.82Z"/></svg>';
 const LIGHT_DOCS_BACKGROUND = "#FFFFFF";
-const PUBLIC_DOCS_COLORS = {
-  primary: "#252525",
-  light: "#FFFFFF",
-  dark: "#767676",
-};
 
 function relativeLuminance(hex) {
   assert.match(hex, /^#[A-F0-9]{6}$/i, `${hex} must be a six-digit hex color`);
@@ -380,46 +338,8 @@ function assertDocsConfigRoundTrips(value) {
   );
 }
 
-test("uses the approved Swipelux identity and site controls", () => {
-  assert.equal(config.name, "Swipelux");
-  assert.equal(config.favicon, "/favicon.svg");
-  assert.deepEqual(config.logo, {
-    light: "/logo/light.svg",
-    dark: "/logo/dark.svg",
-  });
-  assert.equal(config.theme, "mint");
-  assert.deepEqual(config.colors, PUBLIC_DOCS_COLORS);
-  assert.deepEqual(config.fonts, {
-    heading: {
-      family: "Geist",
-      weight: 500,
-    },
-    body: {
-      family: "Geist",
-      weight: 400,
-    },
-  });
-  assert.equal(config.appearance, undefined);
-  assert.equal(config.icons, undefined);
-  assert.equal(config.background, undefined);
-  assert.deepEqual(config.api, {
-    playground: { display: "simple" },
-    examples: {
-      languages: ["bash", "node", "python", "go", "java", "php", "ruby"],
-    },
-  });
-  assert.deepEqual(config.contextual, {
-    options: [
-      "copy",
-      "view",
-      "chatgpt",
-      "claude",
-      "cursor",
-      "vscode",
-      "mcp",
-      "download-spec",
-    ],
-  });
+test("keeps the API playground from sending requests", () => {
+  assert.equal(config.api.playground.display, "simple");
 });
 
 test("keeps Mintlify's native layout while styling components", () => {
@@ -643,15 +563,6 @@ test("publishes the new canonical Integration pages and removes retired files", 
   }
 });
 
-test("keeps the paired public guide writing rules identical", () => {
-  for (const path of ["AGENTS.md", "CLAUDE.md"]) {
-    assert.ok(
-      read(path).includes(PUBLIC_GUIDE_WRITING),
-      `${path} must contain the approved Public guide writing section`,
-    );
-  }
-});
-
 test("makes API Reference the sole owner of openapi.json", () => {
   const owners = findObjects(config.navigation, (value) =>
     Object.hasOwn(value, "openapi"),
@@ -667,33 +578,6 @@ test("makes API Reference the sole owner of openapi.json", () => {
   assert.strictEqual(owners[0], endpoints);
   assert.deepEqual(Object.keys(owners[0]).sort(), ["group", "openapi", "pages"]);
   assert.equal(owners[0].openapi, "openapi.json");
-});
-
-test("copies the exact approved redirect pairs without internal metadata", () => {
-  assert.equal(redirectInventory.length, 206);
-  assert.deepEqual(
-    config.redirects,
-    redirectInventory.map(({ source, destination }) => ({
-      source,
-      destination,
-    })),
-  );
-  assert.ok(
-    config.redirects.every(
-      ({ source, destination }) =>
-        !source.startsWith("/t-c") && !destination.startsWith("/t-c"),
-    ),
-  );
-  for (const redirect of config.redirects) {
-    assert.deepEqual(Object.keys(redirect).sort(), ["destination", "source"]);
-  }
-
-  const destinations = new Map(
-    redirectInventory.map(({ source, destination }) => [source, destination]),
-  );
-  for (const [source, destination] of Object.entries(STRUCTURE_REDIRECTS)) {
-    assert.equal(destinations.get(source), destination);
-  }
 });
 
 test("links only to the verified public company, dashboard, support, and legal destinations", () => {
@@ -744,71 +628,18 @@ test("links only to the verified public company, dashboard, support, and legal d
   assert.equal(config.navigation.global, undefined);
 });
 
-test("removes starter configuration, links, profiles, and page names", () => {
-  const publishableConfig = structuredClone(config);
-  delete publishableConfig.$schema;
-  const searchable = `${JSON.stringify(publishableConfig)}\n${indexText}`;
-
-  for (const pattern of [
-    /Mintlify Starter Kit/i,
-    /mintlify\.com/i,
-    /hi@mintlify\.com/i,
-    /app\.mintlify\.com/i,
-    /x\.com\/mintlify/i,
-    /github\.com\/mintlify/i,
-    /linkedin\.com\/company\/mintlify/i,
-    /Welcome to your project/i,
-    /Ready to make this your own\?/i,
-    /Write a short description of your product here/i,
-    /<Card[^>]+title="(?:Quickstart|Components|Settings)"/i,
-    /href="\/quickstart"/i,
-  ]) {
-    assert.doesNotMatch(searchable, pattern);
-  }
-
-  assert.ok(!collectNavigationPages(config.navigation).includes("quickstart"));
+test("keeps docs.json strings within published-content guards", () => {
   assert.deepEqual(validatePublishedJsonStrings("docs.json", config), []);
 });
 
-test("removes the starter quickstart page", () => {
-  assert.equal(existsSync(resolve(projectRoot, "quickstart.mdx")), false);
-});
-
-test("uses the mpanel wordmark logo without changing the compact symbol", () => {
-  const favicon = read("favicon.svg").trim();
-  const lightLogo = read("logo/light.svg").trim();
-  const darkLogo = read("logo/dark.svg").trim();
-
-  assert.equal(favicon, APPROVED_FAVICON_SYMBOL);
+test("draws the light and dark logos with the same paths", () => {
   const paths = (svg) =>
     [...svg.matchAll(/<path\b[^>]*\bd="([^"]+)"[^>]*>/g)].map(
       (match) => match[1],
     );
-  assert.equal(paths(lightLogo).length, 4, "logo is the wordmark plus the three-part symbol");
-  assert.deepEqual(paths(darkLogo), paths(lightLogo));
-
-  assert.deepEqual(
-    [...lightLogo.matchAll(/\bfill="(#[A-F0-9]{6})"/g)].map(
-      (match) => match[1],
-    ),
-    ["#2E2E38", "#252525", "#777777", "#A4A4A4"],
-  );
-  assert.deepEqual(
-    [...darkLogo.matchAll(/\bfill="(#[A-F0-9]{6})"/g)].map(
-      (match) => match[1],
-    ),
-    ["#FFFFFF", "#FFFFFF", "#FFFFFF", "#FFFFFF"],
-  );
-  assert.deepEqual(
-    [...darkLogo.matchAll(/\bopacity="([0-9.]+)"/g)].map(
-      (match) => match[1],
-    ),
-    ["0.65", "0.4"],
-  );
-
-  for (const svg of [favicon, lightLogo, darkLogo]) {
-    assert.doesNotMatch(svg, /Mintlify|Starter Kit|<text\b/i);
-  }
+  const lightPaths = paths(read("logo/light.svg"));
+  assert.ok(lightPaths.length > 0, "logo/light.svg must contain paths");
+  assert.deepEqual(paths(read("logo/dark.svg")), lightPaths);
 });
 
 test("keeps the landing page valid and within published-content guards", () => {

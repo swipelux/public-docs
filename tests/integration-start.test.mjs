@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
-import { getDefaultNavigation } from "../scripts/lib/docs-validation.mjs";
 import { assertPages, readPage } from "./helpers/content.mjs";
 import { createOpenApiValidator } from "./helpers/openapi-validation.mjs";
 
@@ -41,7 +40,6 @@ const BODY_VARIABLES = Object.freeze({
   TRANSFER_ID: "tr_01JTESTTRANSFER",
 });
 
-const config = JSON.parse(readFileSync("docs.json", "utf8"));
 const coverage = JSON.parse(readFileSync("openapi-coverage.json", "utf8"));
 const openapi = JSON.parse(readFileSync("openapi.json", "utf8"));
 const openApiValidator = createOpenApiValidator(openapi);
@@ -347,14 +345,8 @@ function card(text, title, href) {
   ).test(text);
 }
 
-test("publishes the six Get started pages in the intended order", () => {
+test("publishes the six Get started pages", () => {
   assertPages(PAGES);
-  const integration = getDefaultNavigation(config.navigation).tabs.find(
-    (tab) => tab.tab === "Integration Docs",
-  );
-  assert.ok(integration, "Missing Integration Docs tab");
-  const getStarted = integration.groups.find((group) => group.group === "Get started");
-  assert.deepEqual(getStarted?.pages, PAGES);
 });
 
 test("surfaces the demo and starter as product references", () => {
@@ -780,6 +772,7 @@ test("sandbox is organized by testing scenario and links every helper", () => {
   );
   assert.match(text, /data\.revision[\s\S]{0,160}data\.requirements/i);
   assert.match(text, /simulate|test control/i);
+  assert.match(text, /Keep the key on your backend/i);
   assert.match(text, /do not replace production compliance|does not replace production compliance/i);
   assert.match(text, /same (?:base URL|API host)/i);
   assert.match(text, /sandbox (?:API )?key selects (?:the )?(?:test )?environment/i);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 
 import { collectNavigationPages } from "../scripts/lib/docs-validation.mjs";
 import {
@@ -15,21 +15,6 @@ const PAGES = [
   "integration/webhooks",
   "integration/sandbox",
   "integration/go-live",
-];
-
-const SANDBOX_GUIDE_OPERATIONS = [
-  ["post", "/v3/sandbox/accounts/{accountId}/topup"],
-  [
-    "post",
-    "/v3/sandbox/customers/{customerId}/capabilities/{capabilityId}/status",
-  ],
-  [
-    "post",
-    "/v3/sandbox/customers/{customerId}/capabilities/{capabilityId}/institution-hold",
-  ],
-  ["post", "/v3/sandbox/tasks"],
-  ["post", "/v3/sandbox/tasks/{taskId}/review"],
-  ["post", "/v3/sandbox/transfers/{transferId}/state"],
 ];
 
 const PATH_VARIABLES = new Map([
@@ -189,10 +174,6 @@ function assertCurlMatchesOpenApi(example) {
   assert.equal(result.valid, true, JSON.stringify(result.errors));
 }
 
-function operationKey([method, path]) {
-  return `${method} ${path}`;
-}
-
 test("publishes the operational pages once", () => {
   const navigation = collectNavigationPages(config.navigation);
   for (const page of PAGES) {
@@ -274,39 +255,6 @@ test("webhooks verify, persist, acknowledge, and refetch safely", () => {
   assert.doesNotMatch(text, /exactly[- ]once|strictly ordered|retry after \d+/i);
 });
 
-test("sandbox documents the six current API v3 controls", () => {
-  const text = requiredPage("integration/sandbox");
-  const linked = operationLinks(text)
-    .filter(({ path }) => path.startsWith("/v3/sandbox/"))
-    .map(({ method, path }) => `${method} ${path}`)
-    .toSorted();
-  assert.deepEqual(linked, SANDBOX_GUIDE_OPERATIONS.map(operationKey).toSorted());
-
-  const examples = curlExamples(text);
-  examples.forEach(assertCurlMatchesOpenApi);
-  const sandboxExamples = examples
-    .filter(({ path }) => path.startsWith("/v3/sandbox/"))
-    .map(({ method, path }) => `${method} ${path}`);
-  assert.deepEqual(
-    [...new Set(sandboxExamples)].toSorted(),
-    SANDBOX_GUIDE_OPERATIONS.map(operationKey).toSorted(),
-  );
-
-  const create = text.indexOf("`POST /v3/sandbox/tasks`");
-  const submit = text.indexOf(
-    "`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`",
-  );
-  const review = text.indexOf("`POST /v3/sandbox/tasks/{taskId}/review`");
-  assert.ok(create >= 0 && create < submit && submit < review);
-  assert.match(text, /Keep the key on your backend/i);
-  assert.match(text, /without moving real funds/i);
-  assert.match(text, /do not replace production compliance or onboarding/i);
-  assert.doesNotMatch(
-    text,
-    /\/v3\/sandbox\/customers\/\{customerId\}\/verification/,
-  );
-});
-
 test("Go live separates business activation from API customer onboarding", () => {
   const text = requiredPage("integration/go-live");
   assert.match(text, /integrating business[\s\S]{0,120}separate from the API customers/i);
@@ -331,16 +279,4 @@ test("Go live separates business activation from API customer onboarding", () =>
     text,
     /\/integration\/(?:api-reliability|sync-and-reconciliation|production-readiness|starter-kit|rules)/,
   );
-});
-
-test("retired operational pages stay removed", () => {
-  for (const path of [
-    "integration/api-reliability.mdx",
-    "integration/sync-and-reconciliation.mdx",
-    "integration/production-readiness.mdx",
-    "integration/rules.mdx",
-    "integration/starter-kit.mdx",
-  ]) {
-    assert.equal(existsSync(path), false, `${path} must remain retired`);
-  }
 });

@@ -295,16 +295,6 @@ function pageFile(page) {
   return `${page}.mdx`;
 }
 
-function allPagesExist() {
-  return PAGES.every((page) => existsSync(pageFile(page)));
-}
-
-function requirePages(t) {
-  if (allPagesExist()) return true;
-  t.skip("content assertions wait for the ten page-existence RED checks");
-  return false;
-}
-
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -557,8 +547,7 @@ for (const page of PAGES) {
   });
 }
 
-test("preserves the exact source heading hierarchy for every mapped page", (t) => {
-  if (!requirePages(t)) return;
+test("preserves the exact source heading hierarchy for every mapped page", () => {
   for (const page of PAGES) {
     assert.deepEqual(
       headingHierarchy(readPage(page)),
@@ -594,7 +583,7 @@ test("keeps every compliance ledger row pinned to the approved source and releas
   }
 });
 
-test("tracks the jurisdiction source conflicts for policy-owner resolution only in the ledger", (t) => {
+test("tracks the jurisdiction source conflicts for policy-owner resolution only in the ledger", () => {
   const ledger = parseMigrationLedger(
     readFileSync("docs/content-migration-ledger.md", "utf8"),
   );
@@ -606,7 +595,6 @@ test("tracks the jurisdiction source conflicts for policy-owner resolution only 
   assert.ok(row, "jurisdiction-framework ledger row must exist");
   assert.equal(row.notes, JURISDICTION_REVIEW_NOTE);
 
-  if (!requirePages(t)) return;
   for (const page of PAGES) {
     assert.doesNotMatch(
       readPage(page),
@@ -616,8 +604,7 @@ test("tracks the jurisdiction source conflicts for policy-owner resolution only 
   }
 });
 
-test("overview separates onboarding policy topics from implementation workflows", (t) => {
-  if (!requirePages(t)) return;
+test("overview separates onboarding policy topics from implementation workflows", () => {
   const text = readPage("knowledge-base/compliance/overview");
   const links = [
     ["General Information", "/knowledge-base/compliance/regulatory-perimeter"],
@@ -702,8 +689,7 @@ test("overview separates onboarding policy topics from implementation workflows"
   ]);
 });
 
-test("keeps licence claims about Swipelux out of every compliance page", (t) => {
-  if (!requirePages(t)) return;
+test("keeps licence claims about Swipelux out of every compliance page", () => {
   for (const page of PAGES) {
     assert.doesNotMatch(
       readPage(page),
@@ -735,8 +721,7 @@ test("publishes compliance pages in English only", () => {
   }
 });
 
-test("preserves the regulatory perimeter and source responsibility split", (t) => {
-  if (!requirePages(t)) return;
+test("preserves the regulatory perimeter and source responsibility split", () => {
   const text = readPage("knowledge-base/compliance/regulatory-perimeter");
   assert.match(text, /Swipelux Inc is a technology company\./);
   assert.doesNotMatch(text, /EU-licensed|regulated entity|Swipelux OU/i);
@@ -758,40 +743,35 @@ test("preserves the regulatory perimeter and source responsibility split", (t) =
   );
 });
 
-test("preserves all allowed, conditional, and prohibited risk-tier values", (t) => {
-  if (!requirePages(t)) return;
+test("preserves all allowed, conditional, and prohibited risk-tier values", () => {
   assertRiskTiers(
     "supported business models",
     readPage("knowledge-base/compliance/supported-business-models"),
   );
 });
 
-test("preserves jurisdiction categories, exact matrices, conditions, and disclaimers", (t) => {
-  if (!requirePages(t)) return;
+test("preserves jurisdiction categories, exact matrices, conditions, and disclaimers", () => {
   const text = readPage("knowledge-base/compliance/jurisdictions-and-availability");
   assert.deepEqual(markdownTables(text), JURISDICTION_TABLES);
   assertContainsExactLines("jurisdiction framework", text, JURISDICTION_EXACT_LINES);
   assertJurisdictionDisclaimer("jurisdiction disclaimer", text);
 });
 
-test("preserves every individual and business transaction-limit figure", (t) => {
-  if (!requirePages(t)) return;
+test("preserves every individual and business transaction-limit figure", () => {
   assertLimits(
     "transaction limits",
     readPage("knowledge-base/compliance/transaction-limits"),
   );
 });
 
-test("preserves segregated custody, no-yield, and self-custody controls", (t) => {
-  if (!requirePages(t)) return;
+test("preserves segregated custody, no-yield, and self-custody controls", () => {
   assertCustodyPolicy(
     "custody and wallet controls",
     readPage("knowledge-base/compliance/custody-and-wallet-controls"),
   );
 });
 
-test("preserves payment rails while scoping exact-name restrictions to direct-user payouts", (t) => {
-  if (!requirePages(t)) return;
+test("preserves payment rails while scoping exact-name restrictions to direct-user payouts", () => {
   const text = readPage("knowledge-base/compliance/payment-methods");
   assertContainsExactLines("payment methods", text, [
     "1. **Fiat deposits (User -> Swipelux)**",
@@ -807,8 +787,7 @@ test("preserves payment rails while scoping exact-name restrictions to direct-us
   assertDirectUserPayoutScope("payment methods", text);
 });
 
-test("grounds the payout qualifier in the committed v3 destination contract", (t) => {
-  if (!requirePages(t)) return;
+test("grounds the payout qualifier in the committed v3 destination contract", () => {
   const contract = payoutDestinationContract(openapi);
 
   assert.ok(contract.quoteOperation, "OpenAPI must define POST /v3/quotes");
@@ -856,39 +835,30 @@ test("grounds the payout qualifier in the committed v3 destination contract", (t
     /recipient bank or wallet payout destination/i,
     "recipient destination detail must preserve the third-party destination model",
   );
-
-  assertDirectUserPayoutScope(
-    "contract-backed payment methods",
-    readPage("knowledge-base/compliance/payment-methods"),
-  );
 });
 
-test("preserves both Travel Rule branches and all unhosted-wallet controls", (t) => {
-  if (!requirePages(t)) return;
+test("preserves both Travel Rule branches and all unhosted-wallet controls", () => {
   assertTravelRulePolicy(
     "Travel Rule",
     readPage("knowledge-base/compliance/travel-rule"),
   );
 });
 
-test("preserves every screening and monitoring category", (t) => {
-  if (!requirePages(t)) return;
+test("preserves every screening and monitoring category", () => {
   assertMonitoringPolicy(
     "screening and monitoring",
     readPage("knowledge-base/compliance/screening-and-monitoring"),
   );
 });
 
-test("preserves the responsibility matrix, five-year retention, deletion, and privacy claims", (t) => {
-  if (!requirePages(t)) return;
+test("preserves the responsibility matrix, five-year retention, deletion, and privacy claims", () => {
   assertGovernancePolicy(
     "governance, retention, and privacy",
     readPage("knowledge-base/compliance/governance-retention-and-privacy"),
   );
 });
 
-test("uses current Integration Docs links without turning policy pages into API reference", (t) => {
-  if (!requirePages(t)) return;
+test("uses current Integration Docs links without turning policy pages into API reference", () => {
   const expectedLinks = new Map([
     ["knowledge-base/compliance/overview", ["/knowledge-base/individual-onboarding/overview", "/integration/onboarding/customers#individual-customers", "/knowledge-base/business-onboarding/overview", "/integration/onboarding/customers#business-customers"]],
     ["knowledge-base/compliance/regulatory-perimeter", ["/integration/onboarding/customers#individual-customers", "/integration/onboarding/customers#business-customers", "/integration/accounts"]],
@@ -931,8 +901,7 @@ test("uses current Integration Docs links without turning policy pages into API 
 });
 
 for (const [page, expectedLine] of RELATED_API_WORKFLOW_LINES) {
-  test(`${page} narrowly labels related API workflows`, (t) => {
-    if (!requirePages(t)) return;
+  test(`${page} narrowly labels related API workflows`, () => {
     const text = readPage(page);
     assert.ok(
       text.includes(expectedLine),

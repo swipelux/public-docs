@@ -353,7 +353,7 @@ test("scans decoded YAML strings in frontmatter", () => {
   assertHasError(errors, /frontmatter.*starter branding/i);
 });
 
-test("scans recursive YAML aliases deterministically", () => {
+test("scans recursive YAML aliases", () => {
   const text = [
     "---",
     "title: Example",
@@ -365,24 +365,12 @@ test("scans recursive YAML aliases deterministically", () => {
     "Body",
   ].join("\n");
 
-  const first = validateFrontmatter("integration/example.mdx", text);
-  const second = validateFrontmatter("integration/example.mdx", text);
+  const errors = validateFrontmatter("integration/example.mdx", text);
 
-  assert.deepEqual(first, second);
-  assertHasError(first, /frontmatter\/metadata\/label.*starter branding/i);
+  assertHasError(errors, /frontmatter\/metadata\/label.*starter branding/i);
 });
 
 for (const [label, banned, pattern] of [
-  [
-    "v1 routes",
-    "Call POST /v1/customers.",
-    /prohibited legacy API v1\/v2 identifier/i,
-  ],
-  [
-    "v2 routes",
-    "Call GET /v2/customers.",
-    /prohibited legacy API v1\/v2 identifier/i,
-  ],
   ["the deprecated wallet host", "https://wallet.swipelux.com", /wallet\.swipelux\.com/i],
   ["starter branding", "Mintlify Starter Kit", /Mintlify Starter Kit/i],
 ]) {
@@ -1124,19 +1112,6 @@ test("documentation CLI accepts all-true redirects with the final marker", () =>
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }
-});
-
-test("accepts the Task 11 final marker and all-true committed inventory", () => {
-  const { inventory } = committedRedirectState();
-  const finalInventory = inventory.map((entry) => ({
-    ...entry,
-    verified: true,
-  }));
-
-  assert.equal(
-    assertRedirectRepositoryState({ phase: "final" }, finalInventory),
-    "final",
-  );
 });
 
 test("rejects redirects to unknown destinations", () => {

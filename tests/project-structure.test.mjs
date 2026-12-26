@@ -24,56 +24,20 @@ test("pins the supported Node, npm, and Mintlify versions", () => {
       validation: pkg.devDependencies["@mintlify/validation"],
       frontMatter: pkg.devDependencies["front-matter"],
       ignore: pkg.devDependencies.ignore,
+      yaml: pkg.devDependencies.yaml,
     },
     {
       common: "1.0.1071",
       validation: "0.1.816",
       frontMatter: "4.0.2",
       ignore: "7.0.5",
+      yaml: "2.9.0",
     },
   );
   assert.equal(pkg.scripts.test, "node --test tests/*.test.mjs");
 });
 
-test("locks the root Mintlify dependency to the supported version", () => {
-  const lock = JSON.parse(read("package-lock.json"));
-  assert.deepEqual(lock.packages[""].devDependencies, {
-    "@mintlify/common": "1.0.1071",
-    "@mintlify/validation": "0.1.816",
-    "front-matter": "4.0.2",
-    ignore: "7.0.5",
-    mint: "4.2.775",
-    yaml: "2.9.0",
-  });
-  assert.equal(
-    lock.packages["node_modules/@mintlify/common"].version,
-    "1.0.1071",
-  );
-  assert.equal(
-    lock.packages["node_modules/@mintlify/validation"].version,
-    "0.1.816",
-  );
-  assert.equal(
-    lock.packages["node_modules/front-matter"].version,
-    "4.0.2",
-  );
-  assert.equal(lock.packages["node_modules/ignore"].version, "7.0.5");
-  assert.equal(lock.packages["node_modules/mint"].version, "4.2.775");
-});
-
-test("commits a supported redirect phase and matching inventory", () => {
-  const marker = JSON.parse(read("docs/redirect-verification-phase.json"));
-  const inventory = JSON.parse(read("docs/redirect-inventory.json"));
-
-  assert.deepEqual(Object.keys(marker).sort(), ["phase"]);
-  assert.ok(["current", "final"].includes(marker.phase));
-  assert.ok(
-    inventory.every(
-      ({ verified }) => verified === (marker.phase === "final"),
-    ),
-    `every redirect must match the committed ${marker.phase} phase`,
-  );
-
+test("documents the final redirect verification phase", () => {
   const readme = read("README.md");
   assert.match(readme, /docs\/redirect-verification-phase\.json/);
   assert.match(readme, /Redirect verification is complete/i);

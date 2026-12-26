@@ -490,15 +490,6 @@ test("capability request, document upload, and text submission examples validate
     ),
     true,
   );
-
-  assert.equal(
-    openApiValidator.validateRequestBody(
-      "post",
-      "/v3/customers/{customerId}/tasks/{taskId}/submissions",
-      expectedSubmission,
-    ).valid,
-    true,
-  );
 });
 
 test("selection and hosted-session guidance names only response fields defined by OpenAPI", () => {

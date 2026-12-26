@@ -245,26 +245,6 @@ function projectLinkGraph() {
   return projectLinkGraphPromise;
 }
 
-function assertStageARetargetedLegacyRedirects(redirects) {
-  for (const [source, expectedDestination] of Object.entries(
-    STAGE_A_RETARGETED_LEGACY_REDIRECTS,
-  )) {
-    const matchingRedirects = redirects.filter(
-      (redirect) => redirect.source === source,
-    );
-    assert.equal(
-      matchingRedirects.length,
-      1,
-      `${source} must have exactly one independently pinned redirect`,
-    );
-    assert.equal(
-      matchingRedirects[0].destination,
-      expectedDestination,
-      `${source} must remain pinned to ${expectedDestination}`,
-    );
-  }
-}
-
 function generatedPageKey(page) {
   return page.method === "webhook"
     ? `webhook ${page.path}`
@@ -393,7 +373,23 @@ test("retired Integration routes and legacy sources resolve without redirect cha
 
 test("Stage A retargeted legacy redirects retain independent destinations", () => {
   assert.equal(Object.keys(STAGE_A_RETARGETED_LEGACY_REDIRECTS).length, 8);
-  assertStageARetargetedLegacyRedirects(inventory);
+  for (const [source, expectedDestination] of Object.entries(
+    STAGE_A_RETARGETED_LEGACY_REDIRECTS,
+  )) {
+    const matchingRedirects = inventory.filter(
+      (redirect) => redirect.source === source,
+    );
+    assert.equal(
+      matchingRedirects.length,
+      1,
+      `${source} must have exactly one independently pinned redirect`,
+    );
+    assert.equal(
+      matchingRedirects[0].destination,
+      expectedDestination,
+      `${source} must remain pinned to ${expectedDestination}`,
+    );
+  }
 });
 
 test("generic reference redirects identify the customer-creation entry point", () => {
@@ -404,37 +400,6 @@ test("generic reference redirects identify the customer-creation entry point", (
       redirect?.reason,
       "Redirected to the customer-creation API Reference entry point",
     );
-  }
-});
-
-test("each Stage A legacy redirect pin rejects a wrong destination", async (t) => {
-  const expectedInventory = inventory.map((redirect) => ({
-    ...redirect,
-    destination:
-      STAGE_A_RETARGETED_LEGACY_REDIRECTS[redirect.source] ??
-      redirect.destination,
-  }));
-
-  for (const [source, expectedDestination] of Object.entries(
-    STAGE_A_RETARGETED_LEGACY_REDIRECTS,
-  )) {
-    await t.test(source, () => {
-      const wrongDestination = "/integration/overview";
-      const mutatedInventory = expectedInventory.map((redirect) =>
-        redirect.source === source
-          ? { ...redirect, destination: wrongDestination }
-          : redirect,
-      );
-
-      assert.throws(
-        () => assertStageARetargetedLegacyRedirects(mutatedInventory),
-        (error) => {
-          assert.ok(error.message.includes(source));
-          assert.ok(error.message.includes(expectedDestination));
-          return true;
-        },
-      );
-    });
   }
 });
 

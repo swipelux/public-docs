@@ -155,6 +155,13 @@ function webhook(name) {
   };
 }
 
+function destination(type) {
+  return {
+    type: "object",
+    properties: { type: { type: "string", enum: [type] } },
+  };
+}
+
 function makeFixture() {
   return {
     openapi: "3.1.0",
@@ -735,10 +742,6 @@ test("published destination examples use the payout currency of each local rail"
 test("holds back unreleased destination types from unions and type enums", () => {
   const reason =
     "Hold back a destination type that is not yet available to developers.";
-  const destination = (type) => ({
-    type: "object",
-    properties: { type: { type: "string", enum: [type] } },
-  });
   const source = makeFixture();
   const createTask = source.paths["/v3/customers/{customerId}/tasks"].post;
   createTask.requestBody = {
@@ -855,10 +858,6 @@ test("holds back unreleased destination types from unions and type enums", () =>
 });
 
 test("fails closed on unreleased destination shapes it cannot hold back", () => {
-  const destination = (type) => ({
-    type: "object",
-    properties: { type: { type: "string", enum: [type] } },
-  });
   const withRequestSchema = (schema) => {
     const source = makeFixture();
     source.paths["/v3/customers/{customerId}/tasks"].post.requestBody = {

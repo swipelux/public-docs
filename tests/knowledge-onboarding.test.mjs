@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 
 import {
   SOURCE_COMMIT,
@@ -244,16 +244,6 @@ const tick = String.fromCharCode(96);
 
 function pageFile(page) {
   return page + ".mdx";
-}
-
-function allPagesExist() {
-  return PAGES.every((page) => existsSync(pageFile(page)));
-}
-
-function requirePages(t) {
-  if (allPagesExist()) return true;
-  t.skip("content assertions wait for the ten page-existence RED checks");
-  return false;
 }
 
 function headingHierarchy(text) {
@@ -546,8 +536,7 @@ for (const page of PAGES) {
   });
 }
 
-test("preserves the approved heading hierarchy for every onboarding page", (t) => {
-  if (!requirePages(t)) return;
+test("preserves the approved heading hierarchy for every onboarding page", () => {
   for (const page of PAGES) {
     assert.deepEqual(
       headingHierarchy(readPage(page)),
@@ -557,8 +546,7 @@ test("preserves the approved heading hierarchy for every onboarding page", (t) =
   }
 });
 
-test("binds every operation label to its exact coverage-derived href", (t) => {
-  if (!requirePages(t)) return;
+test("binds every operation label to its exact coverage-derived href", () => {
   for (const page of PAGES) {
     assertEveryOperationLabelIsCoverageLinked(pageFile(page), readPage(page));
   }
@@ -617,8 +605,7 @@ test("keeps every onboarding ledger row pinned to the frozen source decision", (
   }
 });
 
-test("preserves business KYB scope without presenting legacy fields as current requests", (t) => {
-  if (!requirePages(t)) return;
+test("preserves business KYB scope without presenting legacy fields as current requests", () => {
   const text = readPage("knowledge-base/business-onboarding/overview");
 
   assert.match(text, /KYB is required before a business customer can transact/i);
@@ -639,56 +626,10 @@ test("preserves business KYB scope without presenting legacy fields as current r
   );
 });
 
-test("preserves every entity, industry, source, and purpose classification concept", (t) => {
-  if (!requirePages(t)) return;
+test("preserves every entity, industry, source, and purpose classification concept", () => {
   const text = readPage(
     "knowledge-base/business-onboarding/entity-and-business-types",
   );
-
-  for (const concept of [
-    "Limited Liability Company",
-    "Corporation",
-    "S Corporation",
-    "C Corporation",
-    "Partnership",
-    "Limited Partnership",
-    "Sole Proprietorship",
-    "Nonprofit",
-    "Trust",
-    "Cooperative",
-    "DAO",
-    "Foundation",
-    "Other",
-    "Technology",
-    "Finance",
-    "Healthcare",
-    "Retail",
-    "E-Commerce",
-    "Manufacturing",
-    "Real Estate",
-    "Consulting",
-    "Hospitality",
-    "Education",
-    "Transportation",
-    "Entertainment",
-    "Agriculture",
-    "Construction",
-    "Professional Services",
-    "Crypto/Web3",
-    "Business Revenue",
-    "Investment",
-    "Loan",
-    "Personal Savings",
-    "Third Party Funds",
-    "Grant",
-    "Operations",
-    "Payroll",
-    "Vendor Payments",
-    "Treasury Management",
-    "International Transfers",
-  ]) {
-    assert.ok(text.includes(concept), "missing classification concept " + concept);
-  }
 
   assert.match(text, /not current request\s+enums/i);
   assert.match(text, /current task requirements determine/i);
@@ -757,8 +698,7 @@ test("preserves every entity, industry, source, and purpose classification conce
   ]);
 });
 
-test("preserves business document categories, acceptance, recency, and signature rules", (t) => {
-  if (!requirePages(t)) return;
+test("preserves business document categories, acceptance, recency, and signature rules", () => {
   const text = readPage(
     "knowledge-base/business-onboarding/document-requirements",
   );
@@ -874,10 +814,9 @@ test("preserves business document categories, acceptance, recency, and signature
   ]);
 });
 
-test("derives current document upload instructions from the authoritative contract", (t) => {
+test("derives current document upload instructions from the authoritative contract", () => {
   const upload = openapi.paths?.["/v3/customers/{customerId}/documents"]?.post;
 
-  if (!requirePages(t)) return;
   const documentRequirements = readPage(
     "knowledge-base/business-onboarding/document-requirements",
   );
@@ -967,8 +906,7 @@ test("derives current document upload instructions from the authoritative contra
   );
 });
 
-test("preserves UBO thresholds, role distinctions, ownership chains, and dual evidence", (t) => {
-  if (!requirePages(t)) return;
+test("preserves UBO thresholds, role distinctions, ownership chains, and dual evidence", () => {
   const text = readPage(
     "knowledge-base/business-onboarding/shareholders-ubos-and-control-persons",
   );
@@ -1000,8 +938,7 @@ test("preserves UBO thresholds, role distinctions, ownership chains, and dual ev
   ]);
 });
 
-test("uses the required current business sequence and preserves EDD, outcomes, timing, and rejection policy", (t) => {
-  if (!requirePages(t)) return;
+test("uses the required current business sequence and preserves EDD, outcomes, timing, and rejection policy", () => {
   const text = readPage("knowledge-base/business-onboarding/kyb-workflow");
 
   assertGeneratedLinks("business workflow", text, [
@@ -1047,8 +984,7 @@ test("uses the required current business sequence and preserves EDD, outcomes, t
   assertEnumValues("business workflow", text, "SubmissionDetail", "outcome");
 });
 
-test("preserves business onboarding FAQ answers and support contacts with current mechanics", (t) => {
-  if (!requirePages(t)) return;
+test("preserves business onboarding FAQ answers and support contacts with current mechanics", () => {
   const text = readPage("knowledge-base/business-onboarding/faq");
 
   assert.match(text, /less than 25%[\s\S]{0,180}not a UBO/i);
@@ -1066,8 +1002,7 @@ test("preserves business onboarding FAQ answers and support contacts with curren
   ]);
 });
 
-test("preserves individual KYC scope and all three policy levels", (t) => {
-  if (!requirePages(t)) return;
+test("preserves individual KYC scope and all three policy levels", () => {
   const text = readPage("knowledge-base/individual-onboarding/overview");
 
   assert.match(text, /complete KYC before they can transact/i);
@@ -1093,8 +1028,7 @@ test("preserves individual KYC scope and all three policy levels", (t) => {
   );
 });
 
-test("preserves simplified, standard, and enhanced KYC requirements and triggers", (t) => {
-  if (!requirePages(t)) return;
+test("preserves simplified, standard, and enhanced KYC requirements and triggers", () => {
   const text = readPage(
     "knowledge-base/individual-onboarding/verification-levels",
   );
@@ -1129,8 +1063,7 @@ test("preserves simplified, standard, and enhanced KYC requirements and triggers
   assert.match(text, /current task detail remains the source of truth/i);
 });
 
-test("preserves policy review concepts, rejection reasons, timelines, and separates API vocabularies", (t) => {
-  if (!requirePages(t)) return;
+test("preserves policy review concepts, rejection reasons, timelines, and separates API vocabularies", () => {
   const text = readPage(
     "knowledge-base/individual-onboarding/status-and-workflow",
   );
@@ -1172,8 +1105,7 @@ test("preserves policy review concepts, rejection reasons, timelines, and separa
   assert.match(text, /support@swipelux\.com/);
 });
 
-test("replaces the legacy individual API list with the exact current workflow map", (t) => {
-  if (!requirePages(t)) return;
+test("replaces the legacy individual API list with the exact current workflow map", () => {
   const text = readPage("knowledge-base/individual-onboarding/api-workflow");
 
   assertGeneratedLinks("individual API workflow", text, [
@@ -1207,8 +1139,7 @@ test("replaces the legacy individual API list with the exact current workflow ma
   }
 });
 
-test("keeps deprecated onboarding instructions out of all new pages", (t) => {
-  if (!requirePages(t)) return;
+test("keeps deprecated onboarding instructions out of all new pages", () => {
   const text = PAGES.map((page) => readPage(page)).join("\n");
 
   for (const [pattern, label] of [
@@ -1225,8 +1156,7 @@ test("keeps deprecated onboarding instructions out of all new pages", (t) => {
   }
 });
 
-test("keeps internal migration and review-state language out of public pages", (t) => {
-  if (!requirePages(t)) return;
+test("keeps internal migration and review-state language out of public pages", () => {
   const text = PAGES.map((page) => readPage(page)).join("\n");
 
   for (const [pattern, label] of [

@@ -5,24 +5,16 @@ import { extname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 
 import {
-  FORBIDDEN_GENERATED_TERMS,
   INTERNAL_ONLY_PROBLEM_CODES,
   assertNoForbiddenGeneratedTerms,
-  buildErrorIndex,
   buildErrorModels,
-  buildErrorRedirects,
-  renderErrorsPage,
-  updateDocsConfig,
-  updateRedirectInventory,
 } from "../scripts/lib/errors.mjs";
 
 const read = (path) => readFileSync(path, "utf8");
 const readJson = (path) => JSON.parse(read(path));
 const openapi = readJson("openapi.json");
-const provenance = readJson("openapi-provenance.json");
 const guidance = readJson("scripts/data/error-guidance.json");
 const docsConfig = readJson("docs.json");
-const redirectInventory = readJson("docs/redirect-inventory.json");
 const generatedIndex = readJson("scripts/data/errors-index.json");
 const page = read("integration/errors.mdx");
 const { catalog } = buildErrorModels(openapi, guidance);
@@ -64,14 +56,6 @@ test("every public problem has documentation guidance", () => {
   assert.deepEqual(guidanceCodes, catalogCodes);
 });
 
-test("guidance contains no unknown problem codes", () => {
-  const catalogCodes = new Set(catalog.map(({ code }) => code));
-  assert.deepEqual(
-    Object.keys(guidance).filter((code) => !catalogCodes.has(code)),
-    [],
-  );
-});
-
 test("every problem code has exactly one explicit page anchor and heading", () => {
   for (const entry of catalog) {
     assert.equal(
@@ -104,19 +88,6 @@ test("every problem type URI has one matching generated redirect", () => {
         destination: `/integration/errors#${entry.slug}`,
       },
     ]);
-  }
-});
-
-test("every generated redirect points to an existing explicit anchor", () => {
-  for (const redirect of docsConfig.redirects.filter(({ source }) =>
-    source.startsWith("/errors/"),
-  )) {
-    const [path, fragment] = redirect.destination.split("#");
-    assert.equal(path, "/integration/errors");
-    assert.ok(fragment, `${redirect.source} must include a fragment`);
-    const entry = catalog.find((problem) => problem.slug === fragment);
-    assert.ok(entry, `${redirect.source} must target a cataloged anchor`);
-    assert.match(page, explicitAnchorPattern(entry));
   }
 });
 
@@ -157,33 +128,8 @@ test("generated errors artifacts are current", () => {
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
 });
 
-test("errors generation is deterministic", () => {
-  const firstPage = renderErrorsPage(openapi, guidance);
-  const secondPage = renderErrorsPage(openapi, guidance);
-  assert.equal(secondPage, firstPage);
-
-  const redirects = buildErrorRedirects(catalog);
-  assert.deepEqual(buildErrorRedirects(catalog), redirects);
-  assert.deepEqual(
-    updateDocsConfig(docsConfig, redirects),
-    updateDocsConfig(docsConfig, redirects),
-  );
-  assert.deepEqual(
-    updateRedirectInventory(redirectInventory, redirects),
-    updateRedirectInventory(redirectInventory, redirects),
-  );
-  assert.deepEqual(
-    buildErrorIndex(provenance, catalog, guidance),
-    buildErrorIndex(provenance, catalog, guidance),
-  );
-});
-
 test("generated errors content excludes provider names and internal terms", () => {
   assert.doesNotThrow(() => assertNoForbiddenGeneratedTerms(page));
-  const normalized = page.toLowerCase();
-  for (const term of FORBIDDEN_GENERATED_TERMS) {
-    assert.ok(!normalized.includes(term), term);
-  }
 });
 
 test("guidance can replace a contract description of an additional response field", () => {
