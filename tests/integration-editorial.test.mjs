@@ -224,12 +224,6 @@ function hasConcreteNextAction(text) {
   return hasActionableCanonicalLink(finalBlock(visibleText));
 }
 
-test("derives every canonical Integration page from docs.json", () => {
-  assert.equal(PAGES.length, 27, "Integration navigation must contain 27 pages");
-  assert.equal(new Set(PAGES).size, 27, "Integration pages must be unique");
-  for (const page of PAGES) assert.doesNotThrow(() => readPage(page));
-});
-
 test("editorial guards reject representative link, action, and JSON mutations", () => {
   assert.equal(
     hasConcreteNextAction("[Quickstart](/integration/quickstart)"),

@@ -13,7 +13,7 @@ function decodeJsonPointer(value) {
   return value.replaceAll("~1", "/").replaceAll("~0", "~");
 }
 
-function resolveReference(document, value) {
+export function resolveReference(document, value) {
   let resolved = value;
   const visited = new Set();
 

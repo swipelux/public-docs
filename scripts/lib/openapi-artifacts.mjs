@@ -1,14 +1,5 @@
 import { createHash } from "node:crypto";
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 
 import {
@@ -21,13 +12,6 @@ import {
   verifyPreparedTransformations,
 } from "./openapi.mjs";
 
-export const OPENAPI_ARTIFACT_NAMES = Object.freeze([
-  "openapi.json",
-  "openapi-coverage.json",
-  "openapi-provenance.json",
-]);
-
-const INSTALL_ORDER = OPENAPI_ARTIFACT_NAMES;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/;
 const COMMIT_SHA_PATTERN = /^[a-f0-9]{40}$/;
 
@@ -400,82 +384,6 @@ export function verifyOpenApiArtifacts({
   };
 }
 
-function writeStagedArtifacts(directory, artifactSet) {
-  const texts = artifactTexts(artifactSet);
-  for (const name of OPENAPI_ARTIFACT_NAMES) {
-    writeFileSync(join(directory, name), texts[name], {
-      encoding: "utf8",
-      flag: "wx",
-    });
-  }
-}
-
-function rollbackArtifacts(outputDirectory, backupDirectory, originalFiles) {
-  const errors = [];
-  for (const name of INSTALL_ORDER) {
-    const destinationPath = join(outputDirectory, name);
-    try {
-      if (originalFiles.has(name)) {
-        renameSync(join(backupDirectory, name), destinationPath);
-      } else {
-        rmSync(destinationPath, { force: true });
-      }
-    } catch (error) {
-      errors.push(error);
-    }
-  }
-  if (errors.length > 0) {
-    throw new AggregateError(errors, "Failed to roll back OpenAPI artifacts");
-  }
-}
-
-function replaceArtifactSet({
-  stagedDirectory,
-  outputDirectory,
-  installFile,
-  verifyInstalled,
-}) {
-  const backupDirectory = mkdtempSync(
-    join(outputDirectory, ".openapi-backup-"),
-  );
-  const originalFiles = new Set(
-    OPENAPI_ARTIFACT_NAMES.filter((name) =>
-      existsSync(join(outputDirectory, name)),
-    ),
-  );
-
-  try {
-    for (const name of originalFiles) {
-      copyFileSync(
-        join(outputDirectory, name),
-        join(backupDirectory, name),
-      );
-    }
-
-    try {
-      for (const name of INSTALL_ORDER) {
-        installFile(
-          join(stagedDirectory, name),
-          join(outputDirectory, name),
-        );
-      }
-      verifyInstalled();
-    } catch (error) {
-      try {
-        rollbackArtifacts(outputDirectory, backupDirectory, originalFiles);
-      } catch (rollbackError) {
-        throw new AggregateError(
-          [error, rollbackError],
-          "OpenAPI artifact installation and rollback both failed",
-        );
-      }
-      throw error;
-    }
-  } finally {
-    rmSync(backupDirectory, { recursive: true, force: true });
-  }
-}
-
 export function prepareOpenApiArtifacts({
   sourcePath,
   sourceMetadata,
@@ -487,13 +395,9 @@ export function prepareOpenApiArtifacts({
   expectedCoverageSha256,
   expectedTransformationsSha256,
   expectedCounts,
-  installFile = renameSync,
 }) {
   if (typeof outputDirectory !== "string" || !isAbsolute(outputDirectory)) {
     throw new Error("OpenAPI output directory must be absolute");
-  }
-  if (typeof installFile !== "function") {
-    throw new TypeError("installFile must be a function");
   }
 
   const artifactSet = buildOpenApiArtifactSet({
@@ -508,12 +412,11 @@ export function prepareOpenApiArtifacts({
     expectedCounts,
   });
   mkdirSync(outputDirectory, { recursive: true });
-  const stagedDirectory = mkdtempSync(
-    join(outputDirectory, ".openapi-stage-"),
-  );
-
-  const verificationOptions = {
-    directory: stagedDirectory,
+  for (const [name, text] of Object.entries(artifactTexts(artifactSet))) {
+    writeFileSync(join(outputDirectory, name), text);
+  }
+  verifyOpenApiArtifacts({
+    directory: outputDirectory,
     sourcePath,
     expectedSourceMetadata: sourceMetadata,
     expectedSourceSha256,
@@ -523,24 +426,6 @@ export function prepareOpenApiArtifacts({
     expectedTransformationsSha256,
     expectedGeneratedAt: deterministicTimestamp,
     expectedCounts,
-  };
-
-  try {
-    writeStagedArtifacts(stagedDirectory, artifactSet);
-    verifyOpenApiArtifacts(verificationOptions);
-    replaceArtifactSet({
-      stagedDirectory,
-      outputDirectory,
-      installFile,
-      verifyInstalled() {
-        verifyOpenApiArtifacts({
-          ...verificationOptions,
-          directory: outputDirectory,
-        });
-      },
-    });
-    return { counts: artifactSet.counts, hashes: artifactSet.hashes };
-  } finally {
-    rmSync(stagedDirectory, { recursive: true, force: true });
-  }
+  });
+  return { counts: artifactSet.counts, hashes: artifactSet.hashes };
 }

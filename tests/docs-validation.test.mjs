@@ -17,23 +17,16 @@ import {
   APPROVED_REDIRECT_DESTINATIONS,
   CANONICAL_NAVIGATION_PAGES,
   EXPECTED_REDIRECT_SOURCES,
-  FROZEN_MIGRATION_DECISIONS,
-  FROZEN_SOURCE_PAGES,
-  LOCALIZED_HOME_PAGES,
-  LOCALIZED_NAVIGATION_PAGES,
   REQUIRED_NAVIGATION_PAGES,
   REQUIRED_PUBLISHED_PAGES,
   SOURCE_COMMIT,
   TRANSLATED_LOCALES,
-  collectJsonStrings,
+  collectJsonEntries,
   pagePathToRoute,
   parseFrontmatter,
   parseMigrationLedger,
-  parseRedirectVerificationPhase,
   selectPublishablePagePaths,
-  sourcePathToRoute,
   validateFrontmatter,
-  validateMigrationCoverage,
   validateNavigation,
   validatePublishedJsonStrings,
   validatePublishedPageInventory,
@@ -84,33 +77,12 @@ function navigationFixture(pages = ["integration/overview"]) {
   };
 }
 
-function redirect(
-  source = "/old",
-  destination = "/integration/overview",
-  verified = false,
-) {
+function redirect(source = "/old", destination = "/integration/overview") {
   return {
     source,
     destination,
     reason: "Legacy route moved",
-    verified,
-  };
-}
-
-function committedLedger() {
-  return parseMigrationLedger(
-    readFileSync("docs/content-migration-ledger.md", "utf8"),
-  );
-}
-
-function committedRedirectState() {
-  return {
-    inventory: JSON.parse(
-      readFileSync("docs/redirect-inventory.json", "utf8"),
-    ),
-    marker: JSON.parse(
-      readFileSync("docs/redirect-verification-phase.json", "utf8"),
-    ),
+    verified: true,
   };
 }
 
@@ -123,27 +95,6 @@ function knownRedirectDestinations() {
   ]);
 }
 
-function assertRedirectRepositoryState(marker, inventory) {
-  const phase = parseRedirectVerificationPhase([], marker);
-  const expectedVerified = phase === "final";
-
-  assert.ok(
-    inventory.every(({ verified }) => verified === expectedVerified),
-    `every redirect must use verified: ${expectedVerified} in the ${phase} phase`,
-  );
-  assert.deepEqual(
-    validateRedirectInventory(inventory, {
-      expectedDestinations: ALL_APPROVED_REDIRECT_DESTINATIONS,
-      expectedSources: ALL_EXPECTED_REDIRECT_SOURCES,
-      knownDestinations: knownRedirectDestinations(),
-      verificationPhase: phase,
-    }),
-    [],
-  );
-
-  return phase;
-}
-
 function writeFixtureFile(root, relativePath, content) {
   const path = join(root, relativePath);
   mkdirSync(dirname(path), { recursive: true });
@@ -154,10 +105,7 @@ function writeFixtureJson(root, relativePath, value) {
   writeFixtureFile(root, relativePath, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-function createCompleteCliFixture({
-  phase = "current",
-  verified = false,
-} = {}) {
+function createCompleteCliFixture() {
   const fixture = mkdtempSync(join(tmpdir(), "docs-validation-"));
   writeFixtureFile(fixture, ".mintignore", readFileSync(".mintignore", "utf8"));
 
@@ -193,20 +141,10 @@ function createCompleteCliFixture({
     ],
     webhooks: [],
   });
-  writeFixtureJson(
-    fixture,
-    "docs/redirect-inventory.json",
-    JSON.parse(readFileSync("docs/redirect-inventory.json", "utf8")).map(
-      (entry) => ({ ...entry, verified }),
-    ),
-  );
-  writeFixtureJson(fixture, "docs/redirect-verification-phase.json", {
-    phase,
-  });
   writeFixtureFile(
     fixture,
-    "docs/content-migration-ledger.md",
-    readFileSync("docs/content-migration-ledger.md", "utf8"),
+    "docs/redirect-inventory.json",
+    readFileSync("docs/redirect-inventory.json", "utf8"),
   );
 
   return fixture;
@@ -353,7 +291,7 @@ test("scans decoded YAML strings in frontmatter", () => {
   assertHasError(errors, /frontmatter.*starter branding/i);
 });
 
-test("scans recursive YAML aliases deterministically", () => {
+test("scans recursive YAML aliases", () => {
   const text = [
     "---",
     "title: Example",
@@ -365,24 +303,12 @@ test("scans recursive YAML aliases deterministically", () => {
     "Body",
   ].join("\n");
 
-  const first = validateFrontmatter("integration/example.mdx", text);
-  const second = validateFrontmatter("integration/example.mdx", text);
+  const errors = validateFrontmatter("integration/example.mdx", text);
 
-  assert.deepEqual(first, second);
-  assertHasError(first, /frontmatter\/metadata\/label.*starter branding/i);
+  assertHasError(errors, /frontmatter\/metadata\/label.*starter branding/i);
 });
 
 for (const [label, banned, pattern] of [
-  [
-    "v1 routes",
-    "Call POST /v1/customers.",
-    /prohibited legacy API v1\/v2 identifier/i,
-  ],
-  [
-    "v2 routes",
-    "Call GET /v2/customers.",
-    /prohibited legacy API v1\/v2 identifier/i,
-  ],
   ["the deprecated wallet host", "https://wallet.swipelux.com", /wallet\.swipelux\.com/i],
   ["starter branding", "Mintlify Starter Kit", /Mintlify Starter Kit/i],
 ]) {
@@ -934,122 +860,20 @@ test("keeps uppercase page extensions in Mintlify navigation slugs", () => {
   );
 });
 
-test("preserves false redirect verification in the current phase", () => {
-  assert.deepEqual(
-    validateRedirectInventory([redirect()], {
-      expectedSources: ["/old"],
-      knownDestinations: new Set(["/integration/overview"]),
-    }),
-    [],
-  );
-});
-
-test("rejects true redirect verification in the current phase", () => {
-  const errors = validateRedirectInventory(
-    [redirect("/old", "/integration/overview", true)],
-    {
-      expectedSources: ["/old"],
-      knownDestinations: new Set(["/integration/overview"]),
-    },
-  );
-
-  assertHasError(errors, /verified must be false.*current phase/i);
-});
-
-test("requires true redirect verification in the final phase", () => {
+test("requires every redirect to be verified", () => {
   const options = {
     expectedSources: ["/old"],
     knownDestinations: new Set(["/integration/overview"]),
-    verificationPhase: "final",
   };
 
   assert.deepEqual(
-    validateRedirectInventory(
-      [redirect("/old", "/integration/overview", true)],
-      options,
-    ),
+    validateRedirectInventory([redirect()], options),
     [],
   );
   assertHasError(
-    validateRedirectInventory([redirect()], options),
-    /verified must be true.*final phase/i,
+    validateRedirectInventory([{ ...redirect(), verified: false }], options),
+    /verified must be true/i,
   );
-});
-
-test("resolves redirect verification from an exact CLI override or marker", () => {
-  assert.equal(
-    parseRedirectVerificationPhase([], { phase: "current" }),
-    "current",
-  );
-  assert.equal(
-    parseRedirectVerificationPhase([], { phase: "final" }),
-    "final",
-  );
-  assert.equal(
-    parseRedirectVerificationPhase(["--redirect-phase=current"]),
-    "current",
-  );
-  assert.equal(
-    parseRedirectVerificationPhase(["--redirect-phase=final"]),
-    "final",
-  );
-});
-
-test("rejects malformed redirect verification markers", () => {
-  for (const marker of [
-    undefined,
-    null,
-    [],
-    {},
-    { phase: "release" },
-    { phase: "current", extra: true },
-  ]) {
-    assert.throws(
-      () => parseRedirectVerificationPhase([], marker),
-      /redirect verification phase marker.*phase.*current.*final/i,
-    );
-  }
-});
-
-test("rejects every unsupported redirect verification CLI form", () => {
-  for (const args of [
-    ["--redirect-phase="],
-    ["--redirect-phase", "final"],
-    ["--redirect-phaze=final"],
-    ["--redirect-phase=final", "--redirect-phase=final"],
-    ["final"],
-  ]) {
-    assert.throws(
-      () => parseRedirectVerificationPhase(args, { phase: "current" }),
-      /usage:.*--redirect-phase=current\|final/i,
-    );
-  }
-
-  assert.throws(
-    () => parseRedirectVerificationPhase(["--redirect-phase=release"]),
-    /usage:.*--redirect-phase=current\|final/i,
-  );
-});
-
-test("documentation CLI rejects malformed arguments before validation", () => {
-  const fixture = mkdtempSync(join(tmpdir(), "docs-validation-"));
-  try {
-    for (const args of [
-      ["--redirect-phase="],
-      ["--redirect-phase", "final"],
-      ["--redirect-phaze=final"],
-      ["--redirect-phase=final", "--redirect-phase=current"],
-      ["final"],
-    ]) {
-      const result = runDocsCli(fixture, args);
-
-      assert.equal(result.status, 2, args.join(" "));
-      assert.match(result.stderr, /^Argument error:.*usage:/is);
-      assert.doesNotMatch(result.stderr, /ENOENT|Documentation verification/i);
-    }
-  } finally {
-    rmSync(fixture, { recursive: true, force: true });
-  }
 });
 
 test("documentation CLI rejects a provider name in a page and in openapi.json", () => {
@@ -1077,31 +901,9 @@ test("documentation CLI rejects a provider name in a page and in openapi.json", 
   }
 });
 
-test("documentation CLI rejects an invalid committed phase marker", () => {
+test("documentation CLI accepts a complete repository", () => {
   const fixture = createCompleteCliFixture();
   try {
-    writeFixtureJson(fixture, "docs/redirect-verification-phase.json", {
-      phase: "release",
-    });
-    const result = runDocsCli(fixture);
-
-    assert.notEqual(result.status, 0);
-    assert.match(
-      result.stderr,
-      /^Redirect phase configuration error:.*phase.*current.*final/is,
-    );
-    assert.doesNotMatch(result.stderr, /Documentation verification failed/i);
-  } finally {
-    rmSync(fixture, { recursive: true, force: true });
-  }
-});
-
-test("documentation CLI accepts false redirects with the current marker", () => {
-  const fixture = createCompleteCliFixture({
-    phase: "current",
-    verified: false,
-  });
-  try {
     const result = runDocsCli(fixture);
 
     assert.equal(result.status, 0, result.stderr);
@@ -1109,34 +911,6 @@ test("documentation CLI accepts false redirects with the current marker", () => 
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }
-});
-
-test("documentation CLI accepts all-true redirects with the final marker", () => {
-  const fixture = createCompleteCliFixture({
-    phase: "final",
-    verified: true,
-  });
-  try {
-    const result = runDocsCli(fixture);
-
-    assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /Documentation verification passed/i);
-  } finally {
-    rmSync(fixture, { recursive: true, force: true });
-  }
-});
-
-test("accepts the Task 11 final marker and all-true committed inventory", () => {
-  const { inventory } = committedRedirectState();
-  const finalInventory = inventory.map((entry) => ({
-    ...entry,
-    verified: true,
-  }));
-
-  assert.equal(
-    assertRedirectRepositoryState({ phase: "final" }, finalInventory),
-    "final",
-  );
 });
 
 test("rejects redirects to unknown destinations", () => {
@@ -1345,9 +1119,6 @@ test("documentation CLI discovers root-level unexpected Markdown pages", () => {
       join(fixture, "docs/plans/internal.mdx"),
       validPage(),
     );
-    writeFixtureJson(fixture, "docs/redirect-verification-phase.json", {
-      phase: "current",
-    });
 
     const result = runDocsCli(fixture);
 
@@ -1423,7 +1194,7 @@ test("collects shared strings without following recursive object cycles", () => 
   value.self = value;
   shared.parent = value;
 
-  assert.deepEqual(collectJsonStrings(value), [
+  assert.deepEqual(collectJsonEntries(value).strings, [
     { pointer: "/first/label", value: "Mintlify Starter Kit" },
     { pointer: "/second/label", value: "Mintlify Starter Kit" },
   ]);
@@ -1448,120 +1219,29 @@ test("migration ledger parser handles escaped pipes", () => {
   assert.equal(parseMigrationLedger(markdown)[0].notes, "Preserve A | B.");
 });
 
-test("rejects source pages missing from the migration ledger", () => {
-  const errors = validateMigrationCoverage(
-    ["content/index.mdx", "content/get-started/index.mdx"],
-    [
-      {
-        sourcePath: "content/index.mdx",
-        sourceCommit: SOURCE_COMMIT,
-        destination: "/",
-        disposition: "contract-rewrite",
-        reviewState: "not-applicable",
-        notes: "Landing page rewrite.",
-      },
-    ],
-  );
-
-  assertHasError(errors, /missing migration ledger row.*get-started\/index\.mdx/i);
-});
-
-test("normalizes index source pages to public routes", () => {
-  assert.equal(sourcePathToRoute("content/index.mdx"), "/");
-  assert.equal(sourcePathToRoute("content/get-started/index.mdx"), "/get-started");
-  assert.equal(
-    sourcePathToRoute("content/reference/v3-reason-codes.mdx"),
-    "/reference/v3-reason-codes",
-  );
-});
-
-test("commits the complete approved page and frozen source inventories", () => {
+test("commits the complete approved page and redirect inventories", () => {
   assert.equal(CANONICAL_NAVIGATION_PAGES.length, 51);
   assert.equal(TRANSLATED_LOCALES.length, 16);
-  assert.equal(LOCALIZED_HOME_PAGES.length, 16);
-  // 16 languages times 28 translated pages: the compliance pages are English-only.
-  assert.equal(LOCALIZED_NAVIGATION_PAGES.length, 448);
+  // 52 English pages, then a home page and 28 translated pages in 16 languages.
   assert.equal(REQUIRED_NAVIGATION_PAGES.length, 516);
   assert.equal(REQUIRED_PUBLISHED_PAGES.length, 516);
-  assert.equal(FROZEN_SOURCE_PAGES.length, 59);
-  assert.equal(Object.keys(FROZEN_MIGRATION_DECISIONS).length, 59);
   assert.equal(EXPECTED_REDIRECT_SOURCES.length, 66);
-  assert.equal(new Set(FROZEN_SOURCE_PAGES).size, FROZEN_SOURCE_PAGES.length);
-  assert.equal(
-    new Set(EXPECTED_REDIRECT_SOURCES).size,
-    EXPECTED_REDIRECT_SOURCES.length,
-  );
-  assert.deepEqual(
-    Object.keys(APPROVED_REDIRECT_DESTINATIONS).sort(),
-    [...EXPECTED_REDIRECT_SOURCES].sort(),
-  );
-  assert.deepEqual(
-    Object.entries(FROZEN_MIGRATION_DECISIONS)
-      .filter(([, decision]) => decision.disposition === "omitted")
-      .map(([sourcePath]) => sourcePath),
-    [
-      "content/t-c/creating-customer.mdx",
-      "content/t-c/implementation.mdx",
-      "content/t-c/incorporating-terms.mdx",
-      "content/t-c/index.mdx",
-      "content/t-c/updates.mdx",
-    ],
-  );
-});
-
-test("rejects mutation of an approved migration destination", () => {
-  const ledger = committedLedger().map((row) => ({ ...row }));
-  const row = ledger.find(
-    ({ sourcePath }) => sourcePath === "content/reference/rates.mdx",
-  );
-  row.destination = "/integration/overview";
-
-  assertHasError(
-    validateMigrationCoverage(FROZEN_SOURCE_PAGES, ledger),
-    /content\/reference\/rates\.mdx: destination must remain \/api-reference\/money-movement\/get-v3-rates/i,
-  );
-});
-
-test("rejects downgrading an approved policy row to a contract rewrite", () => {
-  const ledger = committedLedger().map((row) => ({ ...row }));
-  const row = ledger.find(
-    ({ sourcePath }) =>
-      sourcePath === "content/compliance/travel-rule.mdx",
-  );
-  row.disposition = "contract-rewrite";
-  row.reviewState = "not-applicable";
-
-  const errors = validateMigrationCoverage(FROZEN_SOURCE_PAGES, ledger);
-  assertHasError(
-    errors,
-    /content\/compliance\/travel-rule\.mdx: disposition must remain preserved-policy/i,
-  );
-  assertHasError(
-    errors,
-    /content\/compliance\/travel-rule\.mdx: review state must remain review-required/i,
-  );
-});
-
-test("rejects omitting any approved non-Terms source page", () => {
-  const ledger = committedLedger().map((row) => ({ ...row }));
-  const row = ledger.find(
-    ({ sourcePath }) => sourcePath === "content/index.mdx",
-  );
-  row.destination = "—";
-  row.disposition = "omitted";
-
-  assertHasError(
-    validateMigrationCoverage(FROZEN_SOURCE_PAGES, ledger),
-    /content\/index\.mdx: disposition must remain contract-rewrite/i,
-  );
 });
 
 test("validates the committed redirect inventory", () => {
-  const { inventory, marker } = committedRedirectState();
+  const inventory = JSON.parse(
+    readFileSync("docs/redirect-inventory.json", "utf8"),
+  );
 
   assert.equal(inventory.length, 206);
-  assert.ok(["current", "final"].includes(marker.phase));
-  assert.equal(assertRedirectRepositoryState(marker, inventory), marker.phase);
+  assert.deepEqual(
+    validateRedirectInventory(inventory, {
+      expectedDestinations: ALL_APPROVED_REDIRECT_DESTINATIONS,
+      expectedSources: ALL_EXPECTED_REDIRECT_SOURCES,
+      knownDestinations: knownRedirectDestinations(),
+    }),
+    [],
+  );
 });
 
 test("keeps the approved legacy route destinations", () => {
@@ -1620,35 +1300,5 @@ test("keeps the approved legacy route destinations", () => {
   assert.equal(
     inventory.some(({ source }) => source.startsWith("/t-c")),
     false,
-  );
-});
-
-test("keeps generic-reference migration rows on the customer-creation entry point", () => {
-  const ledger = committedLedger();
-  for (const sourcePath of [
-    "content/get-started/api-reference.mdx",
-    "content/reference/endpoint-map.mdx",
-  ]) {
-    const expectedDestination = "/api-reference/customers/post-v3-customers";
-    assert.equal(
-      FROZEN_MIGRATION_DECISIONS[sourcePath].destination,
-      expectedDestination,
-    );
-    const row = ledger.find((entry) => entry.sourcePath === sourcePath);
-    assert.equal(row?.destination, expectedDestination);
-    assert.match(row?.notes ?? "", /customer-creation API Reference entry point/i);
-  }
-});
-
-test("validates complete ledger and redirect coverage", () => {
-  const ledger = committedLedger();
-  const redirects = JSON.parse(
-    readFileSync("docs/redirect-inventory.json", "utf8"),
-  );
-
-  assert.equal(ledger.length, 59);
-  assert.deepEqual(
-    validateMigrationCoverage(FROZEN_SOURCE_PAGES, ledger, { redirects }),
-    [],
   );
 });

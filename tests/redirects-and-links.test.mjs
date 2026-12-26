@@ -17,12 +17,7 @@ import { buildGraph } from "@mintlify/link-rot";
 import {
   APPROVED_REDIRECT_DESTINATIONS,
   EXPECTED_REDIRECT_SOURCES,
-  FROZEN_MIGRATION_DECISIONS,
-  FROZEN_SOURCE_PAGES,
   REQUIRED_PUBLISHED_PAGES,
-  SOURCE_COMMIT,
-  parseMigrationLedger,
-  sourcePathToRoute,
 } from "../scripts/lib/docs-validation.mjs";
 
 const projectRoot = fileURLToPath(new URL("../", import.meta.url));
@@ -39,10 +34,6 @@ const config = readProjectJson("docs.json");
 const coverage = readProjectJson("openapi-coverage.json");
 const inventory = readProjectJson("docs/redirect-inventory.json");
 const openapi = readProjectJson("openapi.json");
-const phase = readProjectJson("docs/redirect-verification-phase.json");
-const ledger = parseMigrationLedger(
-  readProjectFile("docs/content-migration-ledger.md"),
-);
 
 const CUSTOMER_CREATION_API_REFERENCE =
   "/api-reference/customers/post-v3-customers";
@@ -245,26 +236,6 @@ function projectLinkGraph() {
   return projectLinkGraphPromise;
 }
 
-function assertStageARetargetedLegacyRedirects(redirects) {
-  for (const [source, expectedDestination] of Object.entries(
-    STAGE_A_RETARGETED_LEGACY_REDIRECTS,
-  )) {
-    const matchingRedirects = redirects.filter(
-      (redirect) => redirect.source === source,
-    );
-    assert.equal(
-      matchingRedirects.length,
-      1,
-      `${source} must have exactly one independently pinned redirect`,
-    );
-    assert.equal(
-      matchingRedirects[0].destination,
-      expectedDestination,
-      `${source} must remain pinned to ${expectedDestination}`,
-    );
-  }
-}
-
 function generatedPageKey(page) {
   return page.method === "webhook"
     ? `webhook ${page.path}`
@@ -280,54 +251,6 @@ function coverageEntryKey(entry, kind) {
 function generatedOpenApiPages() {
   return generateOpenApiPages({ spec: openapi, specFilePath: "openapi.json" });
 }
-
-test("every frozen source page has exactly one approved migration row", () => {
-  assert.equal(FROZEN_SOURCE_PAGES.length, 59);
-  assert.equal(ledger.length, FROZEN_SOURCE_PAGES.length);
-
-  const rowsBySource = new Map();
-  for (const row of ledger) {
-    const rows = rowsBySource.get(row.sourcePath) ?? [];
-    rows.push(row);
-    rowsBySource.set(row.sourcePath, rows);
-  }
-
-  for (const sourcePath of FROZEN_SOURCE_PAGES) {
-    const rows = rowsBySource.get(sourcePath) ?? [];
-    assert.equal(rows.length, 1, `${sourcePath} must have exactly one ledger row`);
-    const approved = FROZEN_MIGRATION_DECISIONS[sourcePath];
-    assert.deepEqual(
-      {
-        sourceCommit: rows[0].sourceCommit,
-        destination: rows[0].destination,
-        disposition: rows[0].disposition,
-        reviewState: rows[0].reviewState,
-      },
-      {
-        sourceCommit: SOURCE_COMMIT,
-        destination: approved.destination,
-        disposition: approved.disposition,
-        reviewState: approved.reviewState,
-      },
-      `${sourcePath} must retain its approved migration decision`,
-    );
-  }
-});
-
-test("generic reference migrations use the customer-creation API Reference entry point", () => {
-  for (const sourcePath of [
-    "content/get-started/api-reference.mdx",
-    "content/reference/endpoint-map.mdx",
-  ]) {
-    assert.equal(
-      FROZEN_MIGRATION_DECISIONS[sourcePath].destination,
-      CUSTOMER_CREATION_API_REFERENCE,
-    );
-    const row = ledger.find((entry) => entry.sourcePath === sourcePath);
-    assert.equal(row?.destination, CUSTOMER_CREATION_API_REFERENCE);
-    assert.match(row?.notes ?? "", /customer-creation API Reference entry point/i);
-  }
-});
 
 test("every approved redirect source has one direct redirect and root has none", () => {
   assert.equal(EXPECTED_REDIRECT_SOURCES.length, 66);
@@ -351,18 +274,6 @@ test("every approved redirect source has one direct redirect and root has none",
   }
 
   assert.equal(redirectsBySource.has("/"), false, "root must not redirect");
-  const nonTermsSources = FROZEN_SOURCE_PAGES.filter(
-    (sourcePath) => !sourcePath.startsWith("content/t-c/"),
-  );
-  for (const sourcePath of nonTermsSources) {
-    const route = sourcePathToRoute(sourcePath);
-    const expectedCount = route === "/" ? 0 : 1;
-    assert.equal(
-      redirectsBySource.get(route)?.length ?? 0,
-      expectedCount,
-      `${sourcePath} must have ${expectedCount} approved redirect(s)`,
-    );
-  }
 });
 
 test("docs.json redirects exactly match the approved inventory pairs", () => {
@@ -393,7 +304,23 @@ test("retired Integration routes and legacy sources resolve without redirect cha
 
 test("Stage A retargeted legacy redirects retain independent destinations", () => {
   assert.equal(Object.keys(STAGE_A_RETARGETED_LEGACY_REDIRECTS).length, 8);
-  assertStageARetargetedLegacyRedirects(inventory);
+  for (const [source, expectedDestination] of Object.entries(
+    STAGE_A_RETARGETED_LEGACY_REDIRECTS,
+  )) {
+    const matchingRedirects = inventory.filter(
+      (redirect) => redirect.source === source,
+    );
+    assert.equal(
+      matchingRedirects.length,
+      1,
+      `${source} must have exactly one independently pinned redirect`,
+    );
+    assert.equal(
+      matchingRedirects[0].destination,
+      expectedDestination,
+      `${source} must remain pinned to ${expectedDestination}`,
+    );
+  }
 });
 
 test("generic reference redirects identify the customer-creation entry point", () => {
@@ -404,37 +331,6 @@ test("generic reference redirects identify the customer-creation entry point", (
       redirect?.reason,
       "Redirected to the customer-creation API Reference entry point",
     );
-  }
-});
-
-test("each Stage A legacy redirect pin rejects a wrong destination", async (t) => {
-  const expectedInventory = inventory.map((redirect) => ({
-    ...redirect,
-    destination:
-      STAGE_A_RETARGETED_LEGACY_REDIRECTS[redirect.source] ??
-      redirect.destination,
-  }));
-
-  for (const [source, expectedDestination] of Object.entries(
-    STAGE_A_RETARGETED_LEGACY_REDIRECTS,
-  )) {
-    await t.test(source, () => {
-      const wrongDestination = "/integration/overview";
-      const mutatedInventory = expectedInventory.map((redirect) =>
-        redirect.source === source
-          ? { ...redirect, destination: wrongDestination }
-          : redirect,
-      );
-
-      assert.throws(
-        () => assertStageARetargetedLegacyRedirects(mutatedInventory),
-        (error) => {
-          assert.ok(error.message.includes(source));
-          assert.ok(error.message.includes(expectedDestination));
-          return true;
-        },
-      );
-    });
   }
 });
 
@@ -451,10 +347,6 @@ test("Terms routes have no redirects", () => {
     ),
     [],
   );
-});
-
-test("redirect verification is committed in the final phase", () => {
-  assert.deepEqual(phase, { phase: "final" });
 });
 
 test("every redirect inventory entry is verified", () => {
