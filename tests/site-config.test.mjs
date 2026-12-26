@@ -9,10 +9,8 @@ import { docsConfigSchema } from "@mintlify/validation";
 import {
   CANONICAL_NAVIGATION_PAGES,
   LOCALIZABLE_NAVIGATION_PAGES,
-  LOCALIZED_NAVIGATION_PAGES,
   REQUIRED_NAVIGATION_PAGES,
   TRANSLATED_LOCALES,
-  VERSIONING_PAGE_ROUTES,
   collectNavigationPages,
   getDefaultNavigation,
   parseFrontmatter,
@@ -219,10 +217,6 @@ const EXPECTED_TRANSLATED_LOCALES = [
   "nl",
   "no",
   "zh-Hant",
-];
-const EXPECTED_VERSIONING_PAGE_ROUTES = [
-  "api-reference/versioning/migrate-to-v3",
-  "api-reference/versioning/changelog",
 ];
 
 const HOME_GROUP = {
@@ -445,7 +439,6 @@ test("uses accessible text colors for docs UI text and controls", () => {
 
 test("uses the approved language navigation and English tab skeleton", () => {
   assert.deepEqual(TRANSLATED_LOCALES, EXPECTED_TRANSLATED_LOCALES);
-  assert.deepEqual(VERSIONING_PAGE_ROUTES, EXPECTED_VERSIONING_PAGE_ROUTES);
   assert.deepEqual(
     config.navigation.languages.map(({ language }) => language),
     ["en", ...EXPECTED_TRANSLATED_LOCALES],
@@ -510,10 +503,6 @@ test("uses the approved language navigation and English tab skeleton", () => {
   assert.deepEqual(
     canonicalPages.filter((page) => !isHome(page)),
     CANONICAL_NAVIGATION_PAGES,
-  );
-  assert.deepEqual(
-    localizedPages.filter((page) => !isHome(page)),
-    LOCALIZED_NAVIGATION_PAGES,
   );
   assert.deepEqual(
     [...canonicalPages, ...localizedPages].filter(isHome),

@@ -36,21 +36,6 @@ export const EXPECTED_OPENAPI_COUNTS = Object.freeze({
 const CUSTOMER_WEBHOOKS = ["customer.created", "customer.updated"];
 // uploadToken authenticates POST /v3/documents/direct-upload.
 const PUBLIC_SECURITY_SCHEMES = Object.freeze(["apiKey", "uploadToken"]);
-const LEGACY_VERSION_PATTERN = /(^|[^A-Za-z0-9])v[12](?=$|[^A-Za-z0-9])/i;
-const LEGACY_REFERENCE_REASON =
-  "Remove legacy API version references from the public contract.";
-const LEGACY_REFERENCE_REWRITES = Object.freeze([
-  {
-    pointer: "/paths/~1v3~1customers~1{customerId}~1documents/post/description",
-    value:
-      "Uploads one PDF, JPEG, PNG, WebP, or HEIF/HEIC document up to 25 MB. Send multipart file bytes, or consume a fresh customer-scoped opaque storageKey returned by the direct-upload flow. Returns metadata for task submissions.",
-  },
-  {
-    pointer:
-      "/paths/~1v3~1customers~1{customerId}~1documents/post/requestBody/content/application~1json/schema/properties/storageKey/description",
-    value: "Opaque storageKey returned by the direct-upload flow.",
-  },
-]);
 const PUBLIC_V3_COMPATIBILITY_PATHS = new Set([
   "/kyc/redirect/{customerId}/{taskId}/{verificationSessionId}",
 ]);
@@ -133,12 +118,6 @@ const PLAIN_LANGUAGE_REWRITES = Object.freeze([
       "/paths/~1v3~1customers~1{customerId}~1tasks~1{taskId}~1submissions/get/description",
     from: "Lists redacted submission summaries without answer values, alternatives, or document ids.",
     to: "Lists submission summaries. Answer values, alternatives, and document ids are omitted.",
-  },
-  {
-    pointer:
-      "/paths/~1v3~1customers~1{customerId}~1tasks~1{taskId}~1submissions/post/description",
-    from: "Creates one immutable direct-submission attempt for the task's current remediation round.",
-    to: "Creates one direct submission for the task's current round. A submission can't be changed after it is created.",
   },
   {
     pointer:
@@ -315,7 +294,7 @@ function validateXMint(operation, label) {
   }
 }
 
-function compareStrings(left, right) {
+export function compareStrings(left, right) {
   if (left < right) return -1;
   if (left > right) return 1;
   return 0;
@@ -393,7 +372,7 @@ export function compareCoverage(expected, actual) {
   }
 }
 
-function escapePointerSegment(segment) {
+export function escapePointerSegment(segment) {
   return segment.replaceAll("~", "~0").replaceAll("/", "~1");
 }
 
@@ -482,15 +461,10 @@ function pointerHash(state) {
 }
 
 function addReplacement(spec, transformations, pointer, value, reason) {
-  const before = pointerState(spec, pointer);
-  if (!before.exists) throw new Error(`Missing transformation source: ${pointer}`);
-  setPointer(spec, pointer, value);
-  transformations.push({
-    pointer,
-    reason,
-    beforeHash: pointerHash(before),
-    afterHash: canonicalHash(value),
-  });
+  if (!pointerState(spec, pointer).exists) {
+    throw new Error(`Missing transformation source: ${pointer}`);
+  }
+  addValue(spec, transformations, pointer, value, reason);
 }
 
 function addDeletion(spec, transformations, pointer, reason) {
@@ -932,9 +906,6 @@ function optionalTransformationReason(pointer) {
   ) {
     return PUBLIC_EXAMPLE_REASON;
   }
-  if (LEGACY_REFERENCE_REWRITES.some((rewrite) => rewrite.pointer === pointer)) {
-    return LEGACY_REFERENCE_REASON;
-  }
   if (PLAIN_LANGUAGE_REWRITES.some((rewrite) => rewrite.pointer === pointer)) {
     return PLAIN_LANGUAGE_REASON;
   }
@@ -1060,6 +1031,17 @@ function compareCanonical(label, source, prepared) {
   }
 }
 
+function assertAfterHash(spec, pointer, { afterHash }) {
+  const after = pointerState(spec, pointer);
+  if (after.exists) {
+    if (afterHash !== canonicalHash(after.value)) {
+      throw new Error(`afterHash does not match prepared output at ${pointer}`);
+    }
+  } else if (afterHash !== null) {
+    throw new Error(`Deleted transformation must have null afterHash at ${pointer}`);
+  }
+}
+
 export function compareSourceToPrepared(source, prepared, transformations) {
   const records = validateTransformationSet(source, transformations);
 
@@ -1118,17 +1100,10 @@ export function compareSourceToPrepared(source, prepared, transformations) {
       item.reason === UNRELEASED_DESTINATION_REASON ? source : heldBack,
       pointer,
     );
-    const after = pointerState(prepared, pointer);
     if (item.beforeHash !== pointerHash(before)) {
       throw new Error(`beforeHash does not match source at ${pointer}`);
     }
-    if (after.exists) {
-      if (item.afterHash !== canonicalHash(after.value)) {
-        throw new Error(`afterHash does not match prepared output at ${pointer}`);
-      }
-    } else if (item.afterHash !== null) {
-      throw new Error(`Deleted transformation must have null afterHash at ${pointer}`);
-    }
+    assertAfterHash(prepared, pointer, item);
   }
 
   const replayed = structuredClone(heldBack);
@@ -1401,14 +1376,7 @@ export function verifyPreparedTransformations(spec, transformations) {
   const records = validateTransformationSet(spec, transformations);
 
   for (const [pointer, item] of records) {
-    const after = pointerState(spec, pointer);
-    if (after.exists) {
-      if (item.afterHash !== canonicalHash(after.value)) {
-        throw new Error(`afterHash does not match prepared output at ${pointer}`);
-      }
-    } else if (item.afterHash !== null) {
-      throw new Error(`Deleted transformation must have null afterHash at ${pointer}`);
-    }
+    assertAfterHash(spec, pointer, item);
   }
 }
 
@@ -1440,10 +1408,6 @@ export function assertOpenApiCounts(spec, expectedCounts) {
     throw new Error("Each webhook must contain exactly one HTTP operation");
   }
   return counts;
-}
-
-export function assertExpectedOpenApiCounts(spec) {
-  return assertOpenApiCounts(spec, EXPECTED_OPENAPI_COUNTS);
 }
 
 export function sanitizeRecordedPublicExamples(spec, transformations) {
@@ -1523,18 +1487,6 @@ export function prepareOpenApi(
     "/components/securitySchemes/serviceToken",
     "Remove non-public service-token authentication from the public contract.",
   );
-
-  for (const { pointer, value } of LEGACY_REFERENCE_REWRITES) {
-    const current = pointerState(spec, pointer);
-    if (
-      !current.exists ||
-      typeof current.value !== "string" ||
-      !LEGACY_VERSION_PATTERN.test(current.value)
-    ) {
-      continue;
-    }
-    addReplacement(spec, transformations, pointer, value, LEGACY_REFERENCE_REASON);
-  }
 
   for (const name of CUSTOMER_WEBHOOKS) {
     const base = `/webhooks/${escapePointerSegment(name)}/post/requestBody/content/application~1json`;

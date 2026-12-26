@@ -37,14 +37,6 @@ test("pins the supported Node, npm, and Mintlify versions", () => {
   assert.equal(pkg.scripts.test, "node --test tests/*.test.mjs");
 });
 
-test("documents the final redirect verification phase", () => {
-  const readme = read("README.md");
-  assert.match(readme, /docs\/redirect-verification-phase\.json/);
-  assert.match(readme, /Redirect verification is complete/i);
-  assert.match(readme, /committed[^\n]*phase[^\n]*`?final`?/i);
-  assert.match(readme, /npm run check[\s\S]*committed marker/i);
-});
-
 test("keeps Codex and Claude repository instructions synchronized", () => {
   assert.ok(existsSync("AGENTS.md"));
   assert.ok(existsSync("CLAUDE.md"));

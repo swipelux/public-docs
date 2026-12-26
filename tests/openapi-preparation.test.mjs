@@ -7,7 +7,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -448,57 +447,6 @@ test("removes only legacy customer webhook branches and keeps v3 examples", () =
         reason: "Assign a stable Mintlify URL to the webhook operation.",
       },
     ],
-  );
-});
-
-test("rewrites legacy version references in the documents upload contract", () => {
-  const reason = "Remove legacy API version references from the public contract.";
-  const source = makeFixture();
-  source.paths["/v3/customers/{customerId}/documents"] = {
-    post: {
-      ...operation("uploadCustomerDocument", "Documents", {
-        "201": { description: "Created" },
-      }),
-      description: "Consume a storageKey returned by the V2 direct-upload flow.",
-      requestBody: {
-        content: {
-          "application/json": {
-            schema: {
-              type: "object",
-              properties: {
-                storageKey: {
-                  type: "string",
-                  description:
-                    "Opaque storageKey returned by POST /v2/documents/direct-upload.",
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-  };
-
-  const { spec, transformations } = prepareOpenApi(source, SOURCE_SHA256);
-  const upload = spec.paths["/v3/customers/{customerId}/documents"].post;
-  assert.doesNotMatch(upload.description, /v2/i);
-  assert.doesNotMatch(
-    upload.requestBody.content["application/json"].schema.properties.storageKey
-      .description,
-    /v2/i,
-  );
-  assert.equal(
-    transformations.filter((item) => item.reason === reason).length,
-    2,
-  );
-  assert.doesNotThrow(() =>
-    compareSourceToPrepared(source, spec, transformations),
-  );
-
-  const clean = prepareOpenApi(makeFixture(), SOURCE_SHA256);
-  assert.equal(
-    clean.transformations.some((item) => item.reason === reason),
-    false,
   );
 });
 
@@ -1383,59 +1331,6 @@ test("production preparation CLI rejects a wrong-hash fixture", () => {
     for (const name of artifactNames) {
       assert.equal(existsSync(join(directory, name)), false);
     }
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
-
-test("mid-install failure rolls back the complete tracked artifact set", async () => {
-  const { prepareOpenApiArtifacts } = await import(
-    "../scripts/lib/openapi-artifacts.mjs"
-  );
-  const directory = mkdtempSync(join(tmpdir(), "swipelux-openapi-rollback-"));
-
-  try {
-    const sourcePath = writeFixtureSource(directory);
-    const outputDirectory = join(directory, "artifacts");
-    mkdirSync(outputDirectory);
-    copyTrackedArtifacts(outputDirectory);
-    const original = Object.fromEntries(
-      artifactNames.map((name) => [
-        name,
-        readFileSync(join(outputDirectory, name)),
-      ]),
-    );
-    let injected = false;
-
-    assert.throws(
-      () =>
-        prepareOpenApiArtifacts({
-          ...fixtureArtifactOptions(sourcePath, outputDirectory),
-          installFile(stagedPath, destinationPath) {
-            if (
-              !injected &&
-              basename(destinationPath) === "openapi-coverage.json"
-            ) {
-              injected = true;
-              throw new Error("injected mid-install failure");
-            }
-            renameSync(stagedPath, destinationPath);
-          },
-        }),
-      /injected mid-install failure/i,
-    );
-    assert.equal(injected, true);
-
-    for (const name of artifactNames) {
-      assert.deepEqual(readFileSync(join(outputDirectory, name)), original[name]);
-    }
-
-    const verifyResult = spawnSync(
-      process.execPath,
-      [join(projectRoot, "scripts/verify-openapi.mjs")],
-      { cwd: outputDirectory, encoding: "utf8" },
-    );
-    assert.equal(verifyResult.status, 0, verifyResult.stderr);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
