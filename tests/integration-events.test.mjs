@@ -8,7 +8,12 @@ import {
   assertNoBannedText,
   readPage,
 } from "./helpers/content.mjs";
-import { createOpenApiValidator } from "./helpers/openapi-validation.mjs";
+import { assertCurlMatchesOpenApi, curlExamples } from "./helpers/curl.mjs";
+import {
+  coverageOperation,
+  openapi,
+  operationLinks,
+} from "./helpers/operations.mjs";
 
 const PAGES = [
   "api-reference/introduction",
@@ -17,161 +22,13 @@ const PAGES = [
   "integration/go-live",
 ];
 
-const PATH_VARIABLES = new Map([
-  ["CUSTOMER_ID", "customerId"],
-  ["CAPABILITY_ID", "capabilityId"],
-  ["TASK_ID", "taskId"],
-  ["ACCOUNT_ID", "accountId"],
-  ["TRANSFER_ID", "transferId"],
-]);
-
-const BODY_VARIABLES = Object.freeze({
-  CUSTOMER_ID: "cus_01JTESTCUSTOMER",
-  CAPABILITY_ID: "ach_pooled",
-  TRANSFER_ID: "tr_01JTESTTRANSFER",
-  REQUIREMENT_ID: "req_01JTESTREQUIREMENT",
-  DOCUMENT_ID: "doc_01JTESTDOCUMENT",
-  TASK_REVISION: 1,
-});
-
 const config = JSON.parse(readFileSync("docs.json", "utf8"));
-const openapi = JSON.parse(readFileSync("openapi.json", "utf8"));
-const validator = createOpenApiValidator(openapi);
 
 function requiredPage(page) {
   const text = readPage(page);
   assertFrontmatter(page, text);
   assertNoBannedText(page, text);
   return text;
-}
-
-function operation(method, path) {
-  const value = openapi.paths?.[path]?.[method];
-  assert.ok(value, `Missing ${method.toUpperCase()} ${path}`);
-  return value;
-}
-
-function operationHref(method, path) {
-  const href = operation(method, path)["x-mint"]?.href;
-  assert.ok(href, `Missing generated href for ${method.toUpperCase()} ${path}`);
-  return href;
-}
-
-function operationLinks(text) {
-  return [
-    ...text.matchAll(
-      /\[`(GET|POST|PUT|PATCH|DELETE) (\/v3\/[^`]+)`\]\((\/api-reference\/[^)]+)\)/g,
-    ),
-  ].map((match) => ({
-    method: match[1].toLowerCase(),
-    path: match[2],
-    href: match[3],
-  }));
-}
-
-function bashBlocks(text) {
-  return [...text.matchAll(/```bash(?:[ \t][^\n]*)?\n([\s\S]*?)```/g)].map((match) => match[1]);
-}
-
-function normalizePath(url) {
-  let path = url
-    .replace(/^https:\/\/platform\.swipelux\.com/, "")
-    .replace(/^\$\{API_BASE\}/, "");
-  for (const [variable, parameter] of PATH_VARIABLES) {
-    path = path.replaceAll(`\${${variable}}`, `{${parameter}}`);
-  }
-  return path;
-}
-
-function parseBody(block) {
-  const heredoc = block.match(/--data\s+@-\s+<<'?JSON'?\n([\s\S]*?)\n\s*JSON(?:\n|$)/);
-  if (heredoc) {
-    return JSON.parse(
-      heredoc[1].replace(/\$\{([A-Z_][A-Z0-9_]*)\}/g, (value, name) =>
-        typeof BODY_VARIABLES[name] === "number"
-          ? String(BODY_VARIABLES[name])
-          : value,
-      ),
-    );
-  }
-  const quoted = block.match(/--data\s+'([^']*)'/);
-  return quoted ? JSON.parse(quoted[1]) : undefined;
-}
-
-function curlExamples(text) {
-  return bashBlocks(text)
-    .filter((block) => /(^|\n)\s*curl\s/.test(block))
-    .map((block) => {
-      const method = block.match(/--request\s+([A-Z]+)/i)?.[1]?.toLowerCase();
-      const url = block.match(
-        /["']((?:https:\/\/platform\.swipelux\.com|\$\{API_BASE\})\/v3\/[^"']+)["']/,
-      )?.[1];
-      assert.ok(method && url, "Every curl example must declare a method and API URL");
-      return {
-        method,
-        path: normalizePath(url),
-        headers: [...block.matchAll(/--header\s+["']([^"']+)["']/g)].map(
-          (match) => match[1],
-        ),
-        body: parseBody(block),
-      };
-    });
-}
-
-function headerValues(example, name) {
-  return example.headers
-    .filter((header) => header.startsWith(`${name}:`))
-    .map((header) => header.slice(name.length + 1).trim());
-}
-
-function materialize(value) {
-  if (Array.isArray(value)) return value.map(materialize);
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, materialize(item)]),
-    );
-  }
-  if (typeof value === "string") {
-    const name = /^\$\{([A-Z_][A-Z0-9_]*)\}$/.exec(value)?.[1];
-    if (name && Object.hasOwn(BODY_VARIABLES, name)) return BODY_VARIABLES[name];
-  }
-  return value;
-}
-
-function assertCurlMatchesOpenApi(example) {
-  operation(example.method, example.path);
-  assert.equal(headerValues(example, "X-API-Key").length, 1);
-
-  const requiredHeaders = validator.requiredParameterNames(
-    example.method,
-    example.path,
-    "header",
-  );
-  for (const name of requiredHeaders) {
-    const values = headerValues(example, name);
-    assert.equal(values.length, 1, `${example.method} ${example.path} needs ${name}`);
-    const result = validator.validateParameter(
-      example.method,
-      example.path,
-      "header",
-      name,
-      values[0],
-    );
-    assert.equal(result.valid, true, JSON.stringify(result.errors));
-  }
-
-  const requestBody = operation(example.method, example.path).requestBody;
-  if (!requestBody) {
-    assert.equal(example.body, undefined);
-    return;
-  }
-  assert.notEqual(example.body, undefined);
-  const result = validator.validateRequestBody(
-    example.method,
-    example.path,
-    materialize(example.body),
-  );
-  assert.equal(result.valid, true, JSON.stringify(result.errors));
 }
 
 test("publishes the operational pages once", () => {
@@ -204,12 +61,16 @@ test("API Reference introduction owns write and problem conventions", () => {
     {
       method: "post",
       path: "/v3/customers",
-      href: operationHref("post", "/v3/customers"),
+      href: coverageOperation("post", "/v3/customers").href,
     },
   ]);
-  const examples = curlExamples(text);
+  const examples = curlExamples("api-reference/introduction", text);
   assert.equal(examples.length, 1);
-  assertCurlMatchesOpenApi(examples[0]);
+  assertCurlMatchesOpenApi(
+    examples[0],
+    "api-reference/introduction.mdx curl",
+    /^YOUR_API_KEY$/,
+  );
 });
 
 test("webhooks verify, persist, acknowledge, and refetch safely", () => {
@@ -225,12 +86,14 @@ test("webhooks verify, persist, acknowledge, and refetch safely", () => {
   assert.ok(positions.every((position) => position >= 0));
   assert.deepEqual(positions, positions.toSorted((left, right) => left - right));
 
-  const examples = curlExamples(text);
+  const examples = curlExamples("integration/webhooks", text);
   assert.deepEqual(
     examples.map(({ method, path }) => `${method} ${path}`),
     ["post /v3/webhooks", "get /v3/transfers/{transferId}"],
   );
-  examples.forEach(assertCurlMatchesOpenApi);
+  for (const example of examples) {
+    assertCurlMatchesOpenApi(example, "integration/webhooks.mdx curl");
+  }
   const eventHref =
     openapi.webhooks["transfer.state_changed"].post["x-mint"].href;
   assert.ok(text.includes("[`transfer.state_changed`](" + eventHref + ")"));

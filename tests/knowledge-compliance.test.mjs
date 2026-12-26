@@ -10,7 +10,14 @@ import {
   parseFrontmatter,
   parseMigrationLedger,
 } from "../scripts/lib/docs-validation.mjs";
-import { assertPages, readPage } from "./helpers/content.mjs";
+import {
+  assertContainsExactLines,
+  assertPages,
+  headingHierarchy,
+  pageFile,
+  readPage,
+  sectionBody,
+} from "./helpers/content.mjs";
 
 const PAGES = [
   "knowledge-base/compliance/overview",
@@ -291,41 +298,8 @@ const config = JSON.parse(readFileSync("docs.json", "utf8"));
 const openapi = JSON.parse(readFileSync("openapi.json", "utf8"));
 const navigationPages = collectNavigationPages(config.navigation);
 
-function pageFile(page) {
-  return `${page}.mdx`;
-}
-
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function headingHierarchy(text) {
-  const { body } = parseFrontmatter(text);
-  return [...body.matchAll(/^(#{1,6})\s+(.+?)\s*$/gm)].map((match) => [
-    match[1].length,
-    match[2],
-  ]);
-}
-
-function sectionBody(text, heading) {
-  const { body } = parseFrontmatter(text);
-  const lines = body.replaceAll("\r\n", "\n").split("\n");
-  const index = lines.findIndex((line) => {
-    const match = /^(#{1,6})\s+(.+?)\s*$/.exec(line);
-    return match?.[2] === heading;
-  });
-  assert.notEqual(index, -1, `Missing section: ${heading}`);
-
-  const level = /^#+/.exec(lines[index])[0].length;
-  let end = lines.length;
-  for (let cursor = index + 1; cursor < lines.length; cursor += 1) {
-    const match = /^(#{1,6})\s+/.exec(lines[cursor]);
-    if (match && match[1].length <= level) {
-      end = cursor;
-      break;
-    }
-  }
-  return lines.slice(index + 1, end).join("\n").trim();
 }
 
 function markdownTables(text) {
@@ -356,13 +330,6 @@ function markdownTables(text) {
   }
 
   return tables;
-}
-
-function assertContainsExactLines(label, text, expectedLines) {
-  const lines = new Set(text.replaceAll("\r\n", "\n").split("\n"));
-  for (const line of expectedLines) {
-    assert.ok(lines.has(line), `${label} is missing exact source line: ${line}`);
-  }
 }
 
 function assertRiskTiers(label, text) {
