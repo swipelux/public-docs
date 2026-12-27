@@ -2,19 +2,19 @@ import { createHash } from "node:crypto";
 import { syntheticExampleChanges } from "./synthetic-examples.mjs";
 
 export const SOURCE_SHA256 =
-  "9483482efb91d2c506c8aee72ed4f460774462eb4e532a461208d9d0a414621d";
-export const SOURCE_BASENAME = "openapi-v3-e75c48d.json";
+  "4786b43f1f24e6903afe67f2d34c34e990767454cebd8ea823afb402797428ac";
+export const SOURCE_BASENAME = "openapi-v3-0a60602.json";
 export const SOURCE_REPOSITORY = "swipelux/wallet-infrastructure";
-export const SOURCE_COMMIT = "e75c48dafa4e457e665ac5cee05c552e241f43f3";
+export const SOURCE_COMMIT = "0a60602d7f1a22cb74ea03b62fd92840d514b7b2";
 export const SOURCE_ROUTE = "/openapi-v3.json";
 export const EXPECTED_OUTPUT_SHA256 =
-  "6d2d65ebe70e38f3923cc870383946c65a2defe9c55f05fcb8f398358035a4c1";
+  "3ea39feef6297023dd210cb7ebf3e1ea2137814107e76abeb7739b32632bf230";
 export const EXPECTED_COVERAGE_SHA256 =
-  "9b1a5c81566f21d56ce1b4b1cfc98dae9ed5333454e072a7698432ed0d89acac";
+  "1f8c4a33d63c65a471b0d5f8387571c0ef3ecc44c2686b59800a97584c62af82";
 export const EXPECTED_TRANSFORMATIONS_SHA256 =
-  "57ecbcded3d29b81ea50753a03b5875d01075af36d14f8b026ec5ac6007ab71a";
+  "f5939220d7778c155309ea57006534bef1fe08303afd6cf950b844d861240d2b";
 // Public API preparation timestamp, normalized to UTC whole seconds.
-export const APPROVED_GENERATED_AT = "2026-12-19T05:05:18.000Z";
+export const APPROVED_GENERATED_AT = "2026-12-27T15:28:32.000Z";
 export const HTTP_METHODS = new Set([
   "get",
   "post",
@@ -28,9 +28,9 @@ export const HTTP_METHODS = new Set([
 export const PREPARATION_VERSION = "1.6.0";
 
 export const EXPECTED_OPENAPI_COUNTS = Object.freeze({
-  paths: 61,
-  operations: 87,
-  schemas: 95,
+  paths: 62,
+  operations: 89,
+  schemas: 98,
   webhooks: 14,
 });
 const CUSTOMER_WEBHOOKS = ["customer.created", "customer.updated"];
@@ -226,6 +226,25 @@ const UNRELEASED_DESTINATION_REASON =
 // Destination types the API already serves but Swipelux has not announced.
 // Remove a type here, and add its changelog line, once it is available.
 const UNRELEASED_DESTINATION_TYPES = Object.freeze(["ted"]);
+const UNRELEASED_DESTINATION_REWRITES = Object.freeze([
+  {
+    pointer: "/paths/~1v3~1recipients~1banks/get/description",
+    from: "Lists the Nigerian banks (`country=NG`) a `nip` recipient destination can name in `details.bankId`, and the Colombian banks (`country=CO`) a `pse` destination can name in `details.bankCode`. For Brazil (`country=BR`), `type=pix_safe` lists the ids a `pix_safe` destination takes in `details.bankCode` and `type=ted` lists the ids a `ted` destination takes there.",
+    to: "Lists the Nigerian banks (`country=NG`) a `nip` recipient destination can name in `details.bankId`, the Colombian banks (`country=CO`) a `pse` destination can name in `details.bankCode`, and the Brazilian banks (`country=BR`) a `pix_safe` destination can name in `details.bankCode`.",
+  },
+  {
+    pointer:
+      "/paths/~1v3~1recipients~1banks/get/parameters/1/schema/description",
+    from: "Destination type the Brazilian bank ids are for: `pix_safe` (default) or `ted`. Only `BR` uses it.",
+    to: "Destination type the Brazilian bank ids are for: `pix_safe`, the default. Only `BR` uses it.",
+  },
+  {
+    pointer:
+      "/paths/~1v3~1recipients~1banks/get/responses/200/content/application~1json/schema/properties/data/items/properties/id/description",
+    from: "Opaque bank id. Send it as `details.bankId` on a `nip` destination or `details.bankCode` on a `pse`, `pix_safe` or `ted` destination.",
+    to: "Opaque bank id. Send it as `details.bankId` on a `nip` destination or `details.bankCode` on a `pse` or `pix_safe` destination.",
+  },
+]);
 
 function isPlainObject(value) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
@@ -727,7 +746,8 @@ function collectTypeEnums(value, pointer, enums) {
       key === "enum" &&
       Array.isArray(value[key]) &&
       (pointer.endsWith("/properties/type") ||
-        pointer.endsWith("/properties/destinationTypes/items"))
+        pointer.endsWith("/properties/destinationTypes/items") ||
+        /\/parameters\/\d+\/schema$/.test(pointer))
     ) {
       enums.push({ pointer: childPointer, values: value[key] });
     }
@@ -737,7 +757,9 @@ function collectTypeEnums(value, pointer, enums) {
 }
 
 function unreleasedDestinationTransformations(spec) {
-  const transformations = [];
+  const transformations = UNRELEASED_DESTINATION_REWRITES.filter(
+    ({ pointer, from }) => pointerState(spec, pointer).value === from,
+  ).map(({ pointer, to }) => ({ pointer, value: to }));
   const removed = [];
   const insideRemoved = (pointer) =>
     removed.some((ancestor) => isWithinPointer(pointer, ancestor));
@@ -946,9 +968,10 @@ function optionalTransformationReason(pointer) {
     return UNION_TITLE_REASON;
   }
   if (
-    /^\/(?:paths|webhooks|components\/schemas)\/.+\/(?:oneOf|anyOf|properties\/(?:type|destinationTypes\/items)\/enum)$/.test(
+    /^\/(?:paths|webhooks|components\/schemas)\/.+\/(?:oneOf|anyOf|(?:properties\/(?:type|destinationTypes\/items)|parameters\/\d+\/schema)\/enum)$/.test(
       pointer,
-    )
+    ) ||
+    UNRELEASED_DESTINATION_REWRITES.some((rewrite) => rewrite.pointer === pointer)
   ) {
     return UNRELEASED_DESTINATION_REASON;
   }
@@ -1062,6 +1085,7 @@ function compareCanonical(label, source, prepared) {
 
 export function compareSourceToPrepared(source, prepared, transformations) {
   const records = validateTransformationSet(source, transformations);
+  const heldBack = heldBackSource(source, transformations);
 
   compareCanonical(
     "Path-method-operationId set",
@@ -1080,7 +1104,7 @@ export function compareSourceToPrepared(source, prepared, transformations) {
   );
   compareCanonical(
     "Parameters",
-    collectLocatedProperty(source, "parameters"),
+    collectLocatedProperty(heldBack, "parameters"),
     collectLocatedProperty(prepared, "parameters"),
   );
   compareCanonical(
@@ -1112,7 +1136,6 @@ export function compareSourceToPrepared(source, prepared, transformations) {
     refsOutsideTransformations(prepared, transformations),
   );
 
-  const heldBack = heldBackSource(source, transformations);
   for (const [pointer, item] of records) {
     const before = pointerState(
       item.reason === UNRELEASED_DESTINATION_REASON ? source : heldBack,
