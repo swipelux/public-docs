@@ -2,19 +2,19 @@ import { createHash } from "node:crypto";
 import { syntheticExampleChanges } from "./synthetic-examples.mjs";
 
 export const SOURCE_SHA256 =
-  "4786b43f1f24e6903afe67f2d34c34e990767454cebd8ea823afb402797428ac";
-export const SOURCE_BASENAME = "openapi-v3-0a60602.json";
+  "8e1638c6b9f0c64bb494f2ace46ad365ef0a84935203fe4b795ddf913a452b21";
+export const SOURCE_BASENAME = "openapi-v3-20fa4fe.json";
 export const SOURCE_REPOSITORY = "swipelux/wallet-infrastructure";
-export const SOURCE_COMMIT = "0a60602d7f1a22cb74ea03b62fd92840d514b7b2";
+export const SOURCE_COMMIT = "20fa4fe1b4d27b77d93e8bb36e0d36728f7d982b";
 export const SOURCE_ROUTE = "/openapi-v3.json";
 export const EXPECTED_OUTPUT_SHA256 =
-  "3ea39feef6297023dd210cb7ebf3e1ea2137814107e76abeb7739b32632bf230";
+  "be6c4f2dc2c06c6ccd2e71a8a374593ea004384f11a5bd02cf9261def88bd2c1";
 export const EXPECTED_COVERAGE_SHA256 =
-  "1f8c4a33d63c65a471b0d5f8387571c0ef3ecc44c2686b59800a97584c62af82";
+  "1db00ced8d13995de457282873980072a2e2df1d4ab731e9347f9c542b17a1c2";
 export const EXPECTED_TRANSFORMATIONS_SHA256 =
   "f5939220d7778c155309ea57006534bef1fe08303afd6cf950b844d861240d2b";
 // Public API preparation timestamp, normalized to UTC whole seconds.
-export const APPROVED_GENERATED_AT = "2026-12-27T15:28:32.000Z";
+export const APPROVED_GENERATED_AT = "2026-12-27T16:58:00.000Z";
 export const HTTP_METHODS = new Set([
   "get",
   "post",
