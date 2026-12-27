@@ -220,13 +220,13 @@ const LIMIT_TABLES = [
     ["Limit Type", "KYC Standard", "KYC Enhanced"],
     ["Per Transaction", "$10,000", "$50,000"],
     ["Daily", "$50,000", "$100,000"],
-    ["Monthly", "$100,000", "$250,000"],
+    ["Monthly", "$100,000", "$500,000"],
   ],
   [
     ["Limit Type", "Amount"],
     ["Per Transaction", "$30,000"],
     ["Daily", "$100,000"],
-    ["Monthly", "$500,000"],
+    ["Monthly", "$250,000"],
   ],
 ];
 
