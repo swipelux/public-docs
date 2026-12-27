@@ -209,7 +209,8 @@ const JURISDICTION_TABLES = [
     ["NGN", "A bank account in Nigeria"],
     ["GBP", "A UK account with a sort code"],
     ["AUD", "An Australian account with a BSB"],
-    ["EUR", "Any IBAN that receives EUR"],
+    ["EUR by SEPA", "An IBAN from a country in the SEPA area"],
+    ["EUR by SWIFT", "A valid IBAN. See [Foreign-currency SWIFT payouts](/integration/send-funds#foreign-currency-swift-payouts)"],
     ["USD by SWIFT", "A bank in any country except the US. Pay a US bank by Wire"],
   ],
 ];
