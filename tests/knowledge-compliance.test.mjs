@@ -193,7 +193,7 @@ const JURISDICTION_TABLES = [
     ["USD ACH, Wire and SWIFT, named", "Zenus Bank", "Countries on Lists C and E"],
     ["EUR SEPA, named and pooled", "ClearBank Europe", "Countries on List E. The Bank decides on each application"],
     ["GBP Faster Payments, named", "Banking Circle", "Countries that are not on List F"],
-    ["AED IPP and FTS, named", "Zand", "Not open to new customers. AED accounts and payouts end on January 4, 2027"],
+    ["AED IPP and FTS, named", "Zand", "Not available. AED accounts and payouts ended on December 29, 2026"],
     ["AUD NPP, pooled", "BC Payments Australia", "Countries on Lists D and E. Payouts only: open accounts close on January 7, 2027, and no new ones open"],
     ["MXN SPEI, pooled", "NVIO Pagos", "Countries on List A"],
     ["MXN SPEI, pooled", "The second MXN Bank", "Countries on List E"],
@@ -205,7 +205,6 @@ const JURISDICTION_TABLES = [
   ],
   [
     ["Payout", "Destination"],
-    ["AED, until January 4, 2027", "A UAE IBAN"],
     ["NGN", "A bank account in Nigeria"],
     ["GBP", "A UK account with a sort code"],
     ["AUD", "An Australian account with a BSB"],
