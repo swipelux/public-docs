@@ -2,19 +2,19 @@ import { createHash } from "node:crypto";
 import { syntheticExampleChanges } from "./synthetic-examples.mjs";
 
 export const SOURCE_SHA256 =
-  "f3d9e8d520132d9d1b833044dd5f75881d2b997e31bb6861578fa9a5d5f3ced4";
-export const SOURCE_BASENAME = "openapi-v3-81fcb61.json";
+  "e3345b84015e6a24a7f7afea4b785d32e00e6e6f45f9c605553cb5c121da0060";
+export const SOURCE_BASENAME = "openapi-v3-e47fc78.json";
 export const SOURCE_REPOSITORY = "swipelux/wallet-infrastructure";
-export const SOURCE_COMMIT = "81fcb611bdff1ac09b626d97271858b07de77851";
+export const SOURCE_COMMIT = "e47fc786d7dec6f046163e3ad1a78d1d19c7c826";
 export const SOURCE_ROUTE = "/openapi-v3.json";
 export const EXPECTED_OUTPUT_SHA256 =
-  "2849de33da89fac444184a61b61ffa26062aff4583ec9fa4fffdb127430d499b";
+  "489bc65fb20de7f4727fa9b26ffa9083c1a14d0842d67905c494d6698361d2c5";
 export const EXPECTED_COVERAGE_SHA256 =
-  "aa82f4b9caa6f335d240ae0810fd8df8fccd60411a4ed2684f60deec150710df";
+  "3dd5313a1c22324a5986fa3207a9e8360868cd12958449a27e3b5e36adeb6a00";
 export const EXPECTED_TRANSFORMATIONS_SHA256 =
-  "ee970ef9123172df70762571c41212141f33b1b0b2ee6a0195b53699e0e6bfd3";
+  "13029d63038b23ebc8159137adccbfe582d077172c570a52107ef34923c2d243";
 // Public API preparation timestamp, normalized to UTC whole seconds.
-export const APPROVED_GENERATED_AT = "2026-12-28T13:45:00.000Z";
+export const APPROVED_GENERATED_AT = "2026-12-29T19:19:00.000Z";
 export const HTTP_METHODS = new Set([
   "get",
   "post",
@@ -816,6 +816,17 @@ function unreleasedDestinationTransformations(spec) {
     }
   }
 
+  (spec?.["x-swipelux-payment-methods"] ?? []).forEach((method, index) => {
+    const kept = method.destinationTypes.filter(
+      (type) => !UNRELEASED_DESTINATION_TYPES.includes(type),
+    );
+    if (kept.length === method.destinationTypes.length) return;
+    transformations.push({
+      pointer: `/x-swipelux-payment-methods/${index}/destinationTypes`,
+      value: kept,
+    });
+  });
+
   for (const item of transformations) {
     if (
       transformations.some(
@@ -971,6 +982,7 @@ function optionalTransformationReason(pointer) {
     /^\/(?:paths|webhooks|components\/schemas)\/.+\/(?:oneOf|anyOf|(?:properties\/(?:type|destinationTypes\/items)|parameters\/\d+\/schema)\/enum)$/.test(
       pointer,
     ) ||
+    /^\/x-swipelux-payment-methods\/\d+\/destinationTypes$/.test(pointer) ||
     UNRELEASED_DESTINATION_REWRITES.some((rewrite) => rewrite.pointer === pointer)
   ) {
     return UNRELEASED_DESTINATION_REASON;
