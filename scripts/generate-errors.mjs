@@ -8,11 +8,11 @@ import {
   buildErrorIndex,
   buildErrorModels,
   buildErrorRedirects,
-  formattedJson,
   renderErrorsPage,
   updateDocsConfig,
   updateRedirectInventory,
 } from "./lib/errors.mjs";
+import { formattedJson } from "./lib/openapi-artifacts.mjs";
 
 const root = process.cwd();
 const check = process.argv.slice(2).includes("--check");
