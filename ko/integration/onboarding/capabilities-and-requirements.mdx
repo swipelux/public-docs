@@ -432,7 +432,7 @@ curl --request POST \
 
 ### API 답변 {#api-answers}
 
-현재 리비전에 대한 완전한 답변 세트 하나를 [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission)로 제출하세요:
+현재 리비전에 대한 답변을 [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission)로 제출하세요. 한 번에 모두 보내거나, 준비되는 대로 나누어 보낼 수 있어요:
 
 ```bash Submit task answers
 curl --request POST \
@@ -460,14 +460,13 @@ JSON
 
 문서가 요청과 정확히 일치하지 않는 이유처럼 Swipelux 검토자에게 맥락을 전달하려면 최대 1000자의 선택적 최상위 `note`를 추가하세요. Swipelux는 앞뒤 공백을 제거하고 빈 메모는 없는 것으로 처리해요. Swipelux 양식 링크가 포함된 메모는 `400`을 반환해요. 메모는 Swipelux 검토자만 읽어요. 제출이나 태스크를 조회해도 메모는 반환되지 않으며, 웹훅에도 포함되지 않아요.
 
-#### `allowPartial`로 유효한 답변 유지 {#keep-valid-answers-with-allowpartial}
+#### 답변을 나누어 저장하기 {#keep-valid-answers-with-allowpartial}
 
-기본적으로 거부된 답변이 하나라도 있으면 전체 요청이 실패하고 Swipelux는 아무것도 저장하지 않아요. 응답은 `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned`, `409 absence_conflicts_with_profile` 중 하나예요. Swipelux가 유효한 답변은 저장하고 유효하지 않은 답변만 거부하게 하려면 `"allowPartial": true`를 추가하세요:
+태스크 전체에 한 번에 답할 필요는 없어요. Swipelux는 요청에 담긴 유효한 답변을 저장하고, 유효하지 않은 답변은 거부하며, 답하지 않은 요구 사항은 열린 상태로 둬요. 이 예시에서는 두 답변 중 하나가 알 수 없는 문서를 참조해요:
 
-```json Partial submission request
+```json Submission with one invalid answer
 {
   "taskRevision": 3,
-  "allowPartial": true,
   "answers": [
     { "requirementId": "req_a", "answer": { "type": "text", "value": "Salary" } },
     { "requirementId": "req_b", "answer": { "type": "document", "documentIds": ["doc_unknown"] } }
@@ -475,11 +474,12 @@ JSON
 }
 ```
 
-Swipelux는 유지된 답변만 담긴 저장된 제출을 `data`에 담아 `201`을 반환하고, 나머지 답변은 `refusedAnswers`에 나열해요:
+Swipelux는 `201`을 반환해요. `data`에는 저장된 답변이 담기고, `refusedAnswers`에는 나머지 답변이 나열되며, `task`에는 아직 열려 있는 항목이 표시돼요:
 
-```json Partial submission response
+```json Submission response
 {
   "data": { "id": "sub_000000000000000001", "outcome": "in_review", "answers": [{ "requirementId": "req_a" }] },
+  "task": { "id": "tsk_000000000000000001", "revision": 4, "status": "action_required", "remainingRequirementIds": ["req_b"] },
   "refusedAnswers": [
     {
       "requirementId": "req_b",
@@ -490,6 +490,10 @@ Swipelux는 유지된 답변만 담긴 저장된 제출을 `data`에 담아 `201
   ]
 }
 ```
+
+`201`은 유효한 답변이 저장되었다는 뜻이며, 태스크가 끝났다는 뜻은 아니에요. `task.remainingRequirementIds`가 비어 있더라도 고객에게 완료되었다고 알리기 전에 `task.status`를 확인하세요. 답할 항목이 남아 있지 않으면 태스크는 자동으로 진행돼요.
+
+다음 답변을 보낼 때는 `task.revision`을 `taskRevision`으로 사용하고 새 `Idempotency-Key`를 지정하세요. 시간 초과가 발생하면 같은 키와 본문으로 다시 시도하세요. 재전송하면 원래 응답이 반환돼요.
 
 거부된 각 답변에는 다음 코드 중 하나가 있어요:
 
@@ -503,12 +507,12 @@ Swipelux는 유지된 답변만 담긴 저장된 제출을 `data`에 담아 `201
 
 코드가 추가될 수 있어요. 알 수 없는 코드는 `invalid`로 처리하세요. `message`는 제출된 값을 절대 반복하지 않아요.
 
-`allowPartial`은 다른 규칙을 완화하지 않아요:
+저장할 수 있는 답변이 없으면 Swipelux는 `400 validation_error`를 반환하고, 아무것도 저장하지 않으며, 거부된 모든 답변을 `errors[]`에 나열해요. 이유는 `errors[].code`에 있어요. 알 수 없는 필드나 잘못된 타입처럼 요청 스키마 자체를 충족하지 않는 본문도 `400 validation_error`를 반환해요.
 
-- 요청은 이 필드가 없을 때 답해야 하는 모든 요구 사항에 여전히 답해야 해요. 답하지 않은 열린 요구 사항은 여전히 `422 task_submission_incomplete`를 반환해요.
-- 알 수 없는 필드나 잘못된 타입처럼 요청 스키마 자체를 충족하지 않는 본문은 여전히 `400 validation_error`를 반환해요.
-- 유지할 수 있는 답변이 없으면 Swipelux는 `400 validation_error`를 반환하고, 아무것도 저장하지 않으며, 거부된 모든 답변을 `errors[]`에 나열해요.
-- `refusedAnswers`는 요청이 `"allowPartial": true`를 보낸 경우에만 존재하며, 비어 있을 수도 있어요. 같은 `Idempotency-Key`로 재전송하면 같은 `refusedAnswers`가 반환돼요.
+`allowPartial`은 더 이상 사용이 권장되지 않으니 보내지 마세요. 두 값 모두 계속 작동하지만, 둘 다 열린 요구 사항 전부에 답해야 해요. 하나라도 빠뜨리면 `422 task_submission_incomplete`가 반환돼요. 개인을 위한 일부 신원 확인 태스크는 일부만 답해도 허용해요.
+
+- `"allowPartial": true`: Swipelux는 유효한 답변을 저장하고 나머지 답변을 `refusedAnswers`에 나열해요.
+- `"allowPartial": false`: 거부된 답변이 하나라도 있으면 전체 요청이 실패하고 Swipelux는 아무것도 저장하지 않아요. 응답은 `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned`, `409 absence_conflicts_with_profile` 중 하나예요.
 
 거부된 답변을 수정하기 전에 태스크를 다시 읽으세요. 거부된 요구 사항은 보통 여전히 `action_required`이지만, 문서 요청은 이미 등록된 파일로 답변되었을 수 있어요. 새 `taskRevision`과 새 `Idempotency-Key`로 수정 사항을 제출하세요. 조건부 답변은 그것을 제어하는 답변과 함께 보내세요.
 

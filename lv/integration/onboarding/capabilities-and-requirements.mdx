@@ -432,7 +432,7 @@ Lai vēlāk izgūtu saglabātu failu, izsauciet [`GET /v3/customers/{customerId}
 
 ### API atbildes {#api-answers}
 
-Iesniedziet vienu pilnu atbilžu kopu pašreizējai versijai ar [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission):
+Iesniedziet atbildes pašreizējai versijai ar [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission). Varat nosūtīt tās visas kopā vai pa daļām, tiklīdz katra ir gatava:
 
 ```bash Submit task answers
 curl --request POST \
@@ -460,14 +460,13 @@ JSON
 
 Lai sniegtu kontekstu Swipelux pārskatītājam, piemēram, kāpēc dokuments precīzi neatbilst pieprasījumam, pievienojiet neobligātu augšējā līmeņa `note` līdz 1000 rakstzīmēm. Swipelux noņem sākuma un beigu atstarpes un tukšu piezīmi uzskata par neesošu. Piezīme, kas satur saiti uz Swipelux veidlapu, atgriež `400`. Piezīmi lasa tikai Swipelux pārskatītāji. Iesnieguma vai uzdevuma lasījumi to neatgriež, un webhook izsaukumi to neietver.
 
-#### Saglabājiet derīgās atbildes ar `allowPartial` {#keep-valid-answers-with-allowpartial}
+#### Atbilžu saglabāšana pa daļām {#keep-valid-answers-with-allowpartial}
 
-Pēc noklusējuma viena noraidīta atbilde liek visam pieprasījumam neizdoties, un Swipelux neko nesaglabā. Atbilde ir `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` vai `409 absence_conflicts_with_profile`. Pievienojiet `"allowPartial": true`, ja vēlaties, lai Swipelux saglabā derīgās atbildes un noraida tikai nederīgās:
+Uz visu uzdevumu nav jāatbild uzreiz. Swipelux saglabā pieprasījuma derīgās atbildes, noraida nederīgās un atstāj neatbildētās prasības atvērtas. Šajā piemērā viena no divām atbildēm atsaucas uz nezināmu dokumentu:
 
-```json Partial submission request
+```json Submission with one invalid answer
 {
   "taskRevision": 3,
-  "allowPartial": true,
   "answers": [
     { "requirementId": "req_a", "answer": { "type": "text", "value": "Salary" } },
     { "requirementId": "req_b", "answer": { "type": "document", "documentIds": ["doc_unknown"] } }
@@ -475,11 +474,12 @@ Pēc noklusējuma viena noraidīta atbilde liek visam pieprasījumam neizdoties,
 }
 ```
 
-Swipelux atgriež `201` ar saglabāto iesniegumu laukā `data`, kurā ir tikai saglabātās atbildes, un pārējās uzskaita laukā `refusedAnswers`:
+Swipelux atgriež `201`. `data` satur saglabātās atbildes, `refusedAnswers` uzskaita pārējās, un `task` parāda, kas vēl ir atvērts:
 
-```json Partial submission response
+```json Submission response
 {
   "data": { "id": "sub_000000000000000001", "outcome": "in_review", "answers": [{ "requirementId": "req_a" }] },
+  "task": { "id": "tsk_000000000000000001", "revision": 4, "status": "action_required", "remainingRequirementIds": ["req_b"] },
   "refusedAnswers": [
     {
       "requirementId": "req_b",
@@ -490,6 +490,10 @@ Swipelux atgriež `201` ar saglabāto iesniegumu laukā `data`, kurā ir tikai s
   ]
 }
 ```
+
+`201` nozīmē, ka derīgās atbildes ir saglabātas, nevis ka uzdevums ir pabeigts. Pārbaudiet `task.status`, pirms sakāt klientam, ka viss ir pabeigts, pat ja `task.remainingRequirementIds` ir tukšs. Kad vairs nav uz ko atbildēt, uzdevums virzās tālāk pats.
+
+Nākamo daļu nosūtiet ar `task.revision` kā `taskRevision` un jaunu `Idempotency-Key`. Pēc noildzes mēģiniet vēlreiz ar to pašu atslēgu un pamattekstu: atkārtojums atgriež sākotnējo atbildi.
 
 Katrai noraidītajai atbildei ir viens no šiem kodiem:
 
@@ -503,12 +507,12 @@ Katrai noraidītajai atbildei ir viens no šiem kodiem:
 
 Var tikt pievienoti citi kodi. Nezināmu kodu apstrādājiet kā `invalid`. `message` nekad neatkārto iesniegto vērtību.
 
-`allowPartial` neatvieglo citus noteikumus:
+Ja nevienu atbildi nevar saglabāt, Swipelux atgriež `400 validation_error`, neko nesaglabā un katru noraidīto atbildi uzskaita laukā `errors[]`, bet iemeslu norāda laukā `errors[].code`. Pamatteksts, kas neatbilst pašai pieprasījuma shēmai, piemēram, nezināma lauka vai nepareiza tipa dēļ, arī atgriež `400 validation_error`.
 
-- Pieprasījumam joprojām jāatbild uz katru prasību, uz kuru tam būtu jāatbild bez šī lauka. Neatbildētas atvērtās prasības joprojām atgriež `422 task_submission_incomplete`.
-- Pamatteksts, kas neatbilst pašai pieprasījuma shēmai, piemēram, nezināma lauka vai nepareiza tipa dēļ, joprojām atgriež `400 validation_error`.
-- Ja nevienu atbildi nevar saglabāt, Swipelux atgriež `400 validation_error`, neko nesaglabā un katru noraidīto atbildi uzskaita laukā `errors[]`.
-- `refusedAnswers` ir klāt, iespējams, tukšs, tieši tad, ja pieprasījums nosūtīja `"allowPartial": true`. Atkārtojums ar to pašu `Idempotency-Key` atgriež tos pašus `refusedAnswers`.
+`allowPartial` ir novecojis, tāpēc nesūtiet to. Abas vērtības joprojām darbojas, un abas prasa atbildi uz katru atvērto prasību. Ja kāda ir izlaista, tiek atgriezts `422 task_submission_incomplete`. Daži fizisku personu identitātes uzdevumi pieņem apakškopu.
+
+- `"allowPartial": true`: Swipelux saglabā derīgās atbildes un pārējās uzskaita laukā `refusedAnswers`.
+- `"allowPartial": false`: viena noraidīta atbilde liek visam pieprasījumam neizdoties, un Swipelux neko nesaglabā. Atbilde ir `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` vai `409 absence_conflicts_with_profile`.
 
 Pirms labojat noraidītu atbildi, nolasiet uzdevumu vēlreiz. Noraidīta prasība parasti joprojām ir `action_required`, bet uz dokumenta pieprasījumu jau var būt atbildējis reģistrēts fails. Iesniedziet labojumus ar jauno `taskRevision` un jaunu `Idempotency-Key`. Nosūtiet nosacījuma atbildi kopā ar atbildi, kas to kontrolē.
 
