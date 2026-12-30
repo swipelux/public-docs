@@ -432,7 +432,7 @@ Um eine gespeicherte Datei später abzurufen, rufen Sie [`GET /v3/customers/{cus
 
 ### API-Antworten {#api-answers}
 
-Reichen Sie einen vollständigen Antwortsatz für die aktuelle Revision mit [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission) ein:
+Reichen Sie Antworten für die aktuelle Revision mit [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission) ein. Sie können sie alle zusammen oder in mehreren Schritten senden, sobald sie jeweils bereitstehen:
 
 ```bash Submit task answers
 curl --request POST \
@@ -460,14 +460,13 @@ JSON
 
 Um dem Swipelux-Prüfer Kontext zu geben, zum Beispiel warum ein Dokument nicht genau der Anforderung entspricht, fügen Sie optional ein `note` auf oberster Ebene mit bis zu 1000 Zeichen hinzu. Swipelux entfernt führende und nachgestellte Leerzeichen und behandelt eine leere Notiz als nicht vorhanden. Eine Notiz, die einen Link zu einem Swipelux-Formular enthält, gibt `400` zurück. Nur Swipelux-Prüfer lesen die Notiz. Leseoperationen für die Einreichung oder Aufgabe geben sie nicht zurück, und Webhooks enthalten sie nicht.
 
-#### Gültige Antworten mit `allowPartial` behalten {#keep-valid-answers-with-allowpartial}
+#### Antworten schrittweise speichern {#keep-valid-answers-with-allowpartial}
 
-Standardmäßig lässt eine abgelehnte Antwort die gesamte Anfrage scheitern, und Swipelux speichert nichts. Die Antwort ist `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` oder `409 absence_conflicts_with_profile`. Fügen Sie `"allowPartial": true` hinzu, wenn Swipelux die gültigen Antworten speichern und nur die ungültigen ablehnen soll:
+Sie müssen eine Aufgabe nicht auf einmal beantworten. Swipelux speichert die gültigen Antworten einer Anfrage, lehnt die ungültigen ab und lässt unbeantwortete Anforderungen offen. In diesem Beispiel verweist eine der beiden Antworten auf ein unbekanntes Dokument:
 
-```json Partial submission request
+```json Submission with one invalid answer
 {
   "taskRevision": 3,
-  "allowPartial": true,
   "answers": [
     { "requirementId": "req_a", "answer": { "type": "text", "value": "Salary" } },
     { "requirementId": "req_b", "answer": { "type": "document", "documentIds": ["doc_unknown"] } }
@@ -475,11 +474,12 @@ Standardmäßig lässt eine abgelehnte Antwort die gesamte Anfrage scheitern, un
 }
 ```
 
-Swipelux gibt `201` mit der gespeicherten Einreichung in `data` zurück, die nur die behaltenen Antworten enthält, und listet die übrigen in `refusedAnswers` auf:
+Swipelux gibt `201` zurück. `data` enthält die gespeicherten Antworten, `refusedAnswers` listet die übrigen auf, und `task` zeigt, was noch offen ist:
 
-```json Partial submission response
+```json Submission response
 {
   "data": { "id": "sub_000000000000000001", "outcome": "in_review", "answers": [{ "requirementId": "req_a" }] },
+  "task": { "id": "tsk_000000000000000001", "revision": 4, "status": "action_required", "remainingRequirementIds": ["req_b"] },
   "refusedAnswers": [
     {
       "requirementId": "req_b",
@@ -490,6 +490,10 @@ Swipelux gibt `201` mit der gespeicherten Einreichung in `data` zurück, die nur
   ]
 }
 ```
+
+Ein `201` bedeutet, dass die gültigen Antworten gespeichert sind, nicht dass die Aufgabe abgeschlossen ist. Prüfen Sie `task.status`, bevor Sie einem Kunden mitteilen, dass er fertig ist, auch wenn `task.remainingRequirementIds` leer ist. Die Aufgabe läuft von selbst weiter, wenn nichts mehr zu beantworten ist.
+
+Senden Sie die nächsten Antworten mit `task.revision` als `taskRevision` und einem neuen `Idempotency-Key`. Wiederholen Sie die Anfrage nach einer Zeitüberschreitung mit demselben Schlüssel und Body: Die Wiederholung gibt die ursprüngliche Antwort zurück.
 
 Jede abgelehnte Antwort hat einen dieser Codes:
 
@@ -503,12 +507,12 @@ Jede abgelehnte Antwort hat einen dieser Codes:
 
 Weitere Codes können hinzukommen. Behandeln Sie einen unbekannten Code als `invalid`. `message` wiederholt nie den übermittelten Wert.
 
-`allowPartial` lockert die anderen Regeln nicht:
+Wenn keine Antwort gespeichert werden kann, gibt Swipelux `400 validation_error` zurück, speichert nichts und listet jede abgelehnte Antwort in `errors[]` auf, mit dem Grund in `errors[].code`. Ein Body, der schon am Anfrageschema scheitert, etwa durch ein unbekanntes Feld oder einen falschen Typ, gibt ebenfalls `400 validation_error` zurück.
 
-- Die Anfrage muss weiterhin jede Anforderung beantworten, die sie auch ohne das Feld beantworten müsste. Unbeantwortete offene Anforderungen geben weiterhin `422 task_submission_incomplete` zurück.
-- Ein Body, der schon am Anfrageschema scheitert, etwa durch ein unbekanntes Feld oder einen falschen Typ, gibt weiterhin `400 validation_error` zurück.
-- Wenn keine Antwort behalten werden kann, gibt Swipelux `400 validation_error` zurück, speichert nichts und listet jede abgelehnte Antwort in `errors[]` auf.
-- `refusedAnswers` ist genau dann vorhanden, möglicherweise leer, wenn die Anfrage `"allowPartial": true` gesendet hat. Eine Wiederholung mit demselben `Idempotency-Key` gibt dieselben `refusedAnswers` zurück.
+`allowPartial` ist veraltet, lassen Sie es daher weg. Beide Werte funktionieren weiterhin, und beide verlangen eine Antwort auf jede offene Anforderung. Fehlt eine, wird `422 task_submission_incomplete` zurückgegeben. Einige Identitätsaufgaben für Privatpersonen akzeptieren eine Teilmenge.
+
+- `"allowPartial": true`: Swipelux speichert die gültigen Antworten und listet die übrigen in `refusedAnswers` auf.
+- `"allowPartial": false`: Eine abgelehnte Antwort lässt die gesamte Anfrage scheitern, und Swipelux speichert nichts. Die Antwort ist `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` oder `409 absence_conflicts_with_profile`.
 
 Lesen Sie die Aufgabe erneut, bevor Sie eine abgelehnte Antwort korrigieren. Eine abgelehnte Anforderung ist normalerweise weiterhin `action_required`, aber eine Dokumentanforderung kann bereits durch eine hinterlegte Datei beantwortet sein. Reichen Sie die Korrekturen mit der neuen `taskRevision` und einem neuen `Idempotency-Key` ein. Senden Sie eine bedingte Antwort zusammen mit der Antwort, die sie steuert.
 

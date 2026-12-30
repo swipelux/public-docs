@@ -8,6 +8,71 @@ This page lists dated changes to the Swipelux API. Each entry notes the affected
 
 For upgrading an existing integration from an earlier version, see [Migrate to v3](/api-reference/versioning/migrate-to-v3).
 
+<Update label="2026-12-30" description="v3" tags={["Added","Changed","Deprecated"]}>
+
+### Added
+- `POST /v3/customers/{customerId}/documents` accepts an optional `replacesDocumentId` in both request bodies: the multipart upload and the JSON body with a `storageKey`. Send the ID of the customer's document that the new file replaces. Swipelux stores the new document and archives the old one in one step, and the response names the old one in `replacedDocument`. Your key also needs the `documents:delete` permission. Requests without the field work as before. See [Upload documents](/integration/onboarding/capabilities-and-requirements#upload-documents).
+
+### Changed
+- `POST /v3/customers/{customerId}/tasks/{taskId}/submissions` saves task answers in batches in live spaces, as it already does in the sandbox. When you leave out `allowPartial`, Swipelux saves the valid answers and returns `201`. Before, a missing answer returned `422 task_submission_incomplete`, and one invalid answer failed the whole request. A `201` no longer means that the task is finished: check `task.status`, `task.remainingRequirementIds`, and `refusedAnswers` before you tell a customer they are done. When no answer can be saved, the response is `400 validation_error` with the reason in `errors[].code`. See [Save answers in batches](/integration/onboarding/capabilities-and-requirements#keep-valid-answers-with-allowpartial).
+
+### Deprecated
+- `allowPartial` in a task submission. Both values work as before. To keep the earlier behavior, send `"allowPartial": false`.
+
+</Update>
+
+<Update label="2026-12-29" description="v3" tags={["Added","Changed"]}>
+
+### Added
+- Pay-in quotes refused with [`400 quote_amount_out_of_range`](/integration/errors#quote-amount-out-of-range) include `amountLimit` when the bank's limit is known and you fixed `in.amount`.
+- [`transfer.returned`](/api-reference/webhooks/transfer-returned) is also sent when the bank returns or reverses a payout that was reported paid. The transfer stays `completed`; re-fetch it to read its `correction`. If the refund is confirmed later, the transfer changes to `failed`.
+
+### Changed
+- An AUD (NPP) payout quote from a business customer to a business recipient requires `reference`. Set it to a document number, such as the invoice number. Without it, the quote returns [`422 payout_reference_invalid`](/integration/errors#payout-reference-invalid). See [Add a payout reference](/integration/quotes-and-transfers#add-a-payout-reference).
+- After a bank approves a customer, a changed name, birth date, nationality, legal name, or registration number waits for review. The approved value stays in force until the change is accepted. `PATCH /v3/customers/{customerId}` applies the other fields at once and lists the waiting ones in the `Swipelux-Pending-Review-Fields` response header.
+- Wallet addresses that cannot be paid are refused: an address with a wrong checksum, the zero address, and token contract addresses. A new wallet destination must also use a stablecoin supported on its network: Tron takes only `USDT`, and `EURC` is paid on Ethereum and Base.
+- `POST /v3/customers/{customerId}/accounts` returns [`409 conflict`](/integration/errors#conflict) for a new bank account when Swipelux takes no new requests for the customer.
+- `GET /v3/transfers` with `customerId` lists the transfers the customer sent or received. For a transfer between customers, `customerId` in the response is the sender.
+
+</Update>
+
+<Update label="2026-12-28" description="v3" tags={["Added","Changed"]}>
+
+### Added
+- `POST /v3/customers/{customerId}/tasks/{taskId}/withdrawals` accepts an optional `requirementId` in its body. Send it to correct one answer when several submissions await review, for example a wrong country of residence. Requests without a body work as before. See [Withdraw a submission awaiting review](/integration/onboarding/capabilities-and-requirements#withdraw-a-submission-awaiting-review).
+- [`transfer.state_changed`](/api-reference/webhooks/transfer-state-changed) is now also sent when a stablecoin deposit made straight to a customer's wallet is credited, once per deposit, from `processing` to `completed`. Read the amount and source with `GET /v3/transfers/{transferId}`. Swipelux sends no events for deposits credited before this change.
+
+### Changed
+- ACH and wire recipient destinations and external bank accounts accept only `USD`, and SEPA ones accept only `EUR`. External ACH and wire accounts must also have `country` set to `US`. Any other value returns [`400 validation_error`](/integration/errors#validation-error). Before, these requests were accepted, although no payout could reach the account. Accounts and destinations you already created stay readable.
+- For ACH, wire, SWIFT, and NPP payouts, some banks accept only Latin letters in the recipient's street, city, and postal code. A destination that breaks this rule reads `action_required` with `statusReason.code` set to `recipient_address_required`, and a quote to it returns [`409 destination_not_ready`](/integration/errors#destination-not-ready). Before, the destination read `ready` and the quote returned `400 validation_error`. See [Add a destination](/integration/recipients#2-add-a-destination).
+- `transfers_3_0` destinations check both check digits of the CBU or CVU. A mistyped number returns [`400 validation_error`](/integration/errors#validation-error).
+- Recipient names and account holder names made only of spaces return [`400 validation_error`](/integration/errors#validation-error). Swipelux removes spaces before and after a name.
+- `correction.providerShortfall` on a returned or reversed pay-in is `null` when the bank did not report how much it recovered. Before, it was `0.00 USD`. Check for `null` before you read `amount`. `0.00` now means that the bank recovered the full amount. This applies to `GET /v3/transfers`, `GET /v3/transfers/{transferId}`, `POST /v3/transfers`, and the two sandbox endpoints that return a transfer.
+- The API reference now matches what the API already returns and accepts. If you generate types from it, generate them again:
+  - Fields that can be null are written as OpenAPI 3.1 null types, not with `nullable`.
+  - A profile answer in a task submission must match the requirement's `request.valueSchema`. The reference no longer lists a fixed set of shapes.
+  - `POST /v3/quotes` and `POST /v3/transfers` list the refusals `account_not_ready` and `destination_not_ready` without `statusReason`, `capability_not_ready` with `retryable: true`, and `validation_error` with `retryable: false`. `POST /v3/transfers` also lists [`destination_not_ready`](/integration/errors#destination-not-ready).
+  - `disposition` in a transfer's `correction` is recorded when the return is recorded. It is not updated afterwards.
+  - The endpoints for tasks and answer suggestions, and `POST /v3/transfers`, list the `403` refusals [`merchant_suspended`](/integration/errors#merchant-suspended) and [`route_not_allowed_for_token`](/integration/errors#route-not-allowed-for-token).
+  - A transfer's `correction` lists both forms of `compensatingIntent`. When `kind` is `reverse_exact_credited_output`, `creditedOutput` holds the stablecoin amount that was credited to the customer.
+
+</Update>
+
+<Update label="2026-12-27" description="v3" tags={["Added","Changed","Deprecated"]}>
+
+### Added
+- `POST /v3/customers/{customerId}/answer-suggestions` reads files you uploaded for a customer and suggests answers for the customer's open document requests. Send 1 to 16 files. Review each suggestion before you submit it: the request creates no documents and no submissions. An AI processor reads the files. `GET /v3/customers/{customerId}/answer-suggestions` tells you whether suggestions are available before you upload. If they are not, show the ordinary task form.
+- The API reference lists three error codes: [`authentication_unavailable`](/integration/errors#authentication-unavailable), [`ip_address_not_allowed`](/integration/errors#ip-address-not-allowed), and [`live_access_restricted`](/integration/errors#live-access-restricted).
+
+### Changed
+- The API reference no longer lists `kyc_level_configuration_invalid`. Swipelux does not return it.
+- `POST /v3/sandbox/tasks` requires `profilePointer` on every `profile` item. A request without it returns `400 validation_error` and names the item. Before, it returned `500`.
+
+### Deprecated
+- `subject` and `deadline` in `POST /v3/sandbox/tasks` have no effect. The task is always about the customer. To set a due date, send `dueAt`.
+
+</Update>
+
 <Update label="2026-12-23" description="v3" tags={["Changed"]}>
 
 ### Changed

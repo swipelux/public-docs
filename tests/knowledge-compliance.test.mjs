@@ -200,8 +200,8 @@ const JURISDICTION_TABLES = [
     ["USD ACH, Wire and SWIFT, named", "Zenus Bank", "Countries on Lists C and E"],
     ["EUR SEPA, named and pooled", "ClearBank Europe", "Countries on List E. The Bank decides on each application"],
     ["GBP Faster Payments, named", "Banking Circle", "Countries that are not on List F"],
-    ["AED IPP and FTS, named", "Zand", "Countries on List E. Individuals who live in the UAE, and companies registered in mainland UAE. The Bank reviews free-zone companies one by one"],
-    ["AUD NPP, pooled", "BC Payments Australia", "Countries on Lists D and E"],
+    ["AED IPP and FTS, named", "Zand", "Not available. AED accounts and payouts ended on December 29, 2026"],
+    ["AUD NPP, pooled", "BC Payments Australia", "Countries on Lists D and E. Payouts only: open accounts close on January 7, 2027, and no new ones open"],
     ["MXN SPEI, pooled", "NVIO Pagos", "Countries on List A"],
     ["MXN SPEI, pooled", "The second MXN Bank", "Countries on List E"],
     ["BRL Pix, named", "The BRL Bank", "Customers outside Brazil, and countries on List E"],
@@ -212,11 +212,11 @@ const JURISDICTION_TABLES = [
   ],
   [
     ["Payout", "Destination"],
-    ["AED", "A UAE IBAN"],
     ["NGN", "A bank account in Nigeria"],
     ["GBP", "A UK account with a sort code"],
     ["AUD", "An Australian account with a BSB"],
-    ["EUR", "Any IBAN that receives EUR"],
+    ["EUR by SEPA", "An IBAN from a country in the SEPA area"],
+    ["EUR by SWIFT", "A valid IBAN. See [Foreign-currency SWIFT payouts](/integration/send-funds#foreign-currency-swift-payouts)"],
     ["USD by SWIFT", "A bank in any country except the US. Pay a US bank by Wire"],
   ],
 ];
@@ -226,13 +226,13 @@ const LIMIT_TABLES = [
     ["Limit Type", "KYC Standard", "KYC Enhanced"],
     ["Per Transaction", "$10,000", "$50,000"],
     ["Daily", "$50,000", "$100,000"],
-    ["Monthly", "$100,000", "$250,000"],
+    ["Monthly", "$100,000", "$500,000"],
   ],
   [
     ["Limit Type", "Amount"],
     ["Per Transaction", "$30,000"],
     ["Daily", "$100,000"],
-    ["Monthly", "$500,000"],
+    ["Monthly", "$250,000"],
   ],
 ];
 

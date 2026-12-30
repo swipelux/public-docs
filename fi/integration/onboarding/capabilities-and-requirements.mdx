@@ -432,7 +432,7 @@ Noutaaksesi tallennetun tiedoston myöhemmin kutsu [`GET /v3/customers/{customer
 
 ### API-vastaukset {#api-answers}
 
-Lähetä yksi täydellinen vastausjoukko nykyistä versiota varten [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission) -toiminnolla:
+Lähetä vastaukset nykyistä versiota varten [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission) -toiminnolla. Voit lähettää ne kaikki kerralla tai erissä sitä mukaa kuin ne ovat valmiita:
 
 ```bash Submit task answers
 curl --request POST \
@@ -460,14 +460,13 @@ Ota jokainen vaatimuksen ID ja vastaustyyppi uusimmasta tehtävästä. Jos API i
 
 Jos haluat antaa Swipeluxin tarkistajalle taustatietoja, esimerkiksi miksi asiakirja ei täysin vastaa pyyntöä, lisää valinnainen ylätason `note`, jonka pituus on enintään 1000 merkkiä. Swipelux poistaa alussa ja lopussa olevat välilyönnit ja käsittelee tyhjän huomautuksen puuttuvana. Huomautus, joka sisältää linkin Swipeluxin lomakkeeseen, palauttaa `400`. Vain Swipeluxin tarkistajat lukevat huomautuksen. Lähetyksen tai tehtävän luvut eivät palauta sitä, eivätkä webhookit sisällä sitä.
 
-#### Säilytä kelvolliset vastaukset `allowPartial`-kentällä {#keep-valid-answers-with-allowpartial}
+#### Tallenna vastaukset erissä {#keep-valid-answers-with-allowpartial}
 
-Oletuksena yksi hylätty vastaus saa koko pyynnön epäonnistumaan, eikä Swipelux tallenna mitään. Vastaus on `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` tai `409 absence_conflicts_with_profile`. Lisää `"allowPartial": true`, kun haluat Swipeluxin tallentavan kelvolliset vastaukset ja hylkäävän vain virheelliset:
+Sinun ei tarvitse vastata koko tehtävään kerralla. Swipelux tallentaa pyynnön kelvolliset vastaukset, hylkää virheelliset ja jättää vastaamattomat vaatimukset avoimiksi. Tässä esimerkissä toinen kahdesta vastauksesta viittaa tuntemattomaan asiakirjaan:
 
-```json Partial submission request
+```json Submission with one invalid answer
 {
   "taskRevision": 3,
-  "allowPartial": true,
   "answers": [
     { "requirementId": "req_a", "answer": { "type": "text", "value": "Salary" } },
     { "requirementId": "req_b", "answer": { "type": "document", "documentIds": ["doc_unknown"] } }
@@ -475,11 +474,12 @@ Oletuksena yksi hylätty vastaus saa koko pyynnön epäonnistumaan, eikä Swipel
 }
 ```
 
-Swipelux palauttaa `201` ja tallennetun lähetyksen kentässä `data`, joka sisältää vain säilytetyt vastaukset, ja listaa muut kentässä `refusedAnswers`:
+Swipelux palauttaa `201`. `data` sisältää tallennetut vastaukset, `refusedAnswers` listaa muut ja `task` näyttää, mikä on vielä avoinna:
 
-```json Partial submission response
+```json Submission response
 {
   "data": { "id": "sub_000000000000000001", "outcome": "in_review", "answers": [{ "requirementId": "req_a" }] },
+  "task": { "id": "tsk_000000000000000001", "revision": 4, "status": "action_required", "remainingRequirementIds": ["req_b"] },
   "refusedAnswers": [
     {
       "requirementId": "req_b",
@@ -490,6 +490,10 @@ Swipelux palauttaa `201` ja tallennetun lähetyksen kentässä `data`, joka sis�
   ]
 }
 ```
+
+`201` tarkoittaa, että kelvolliset vastaukset on tallennettu, ei sitä, että tehtävä on valmis. Tarkista `task.status` ennen kuin kerrot asiakkaalle, että kaikki on valmista, vaikka `task.remainingRequirementIds` olisi tyhjä. Tehtävä etenee itsestään, kun vastattavaa ei enää ole.
+
+Lähetä seuraava erä niin, että `taskRevision` on `task.revision` ja `Idempotency-Key` on uusi. Yritä aikakatkaisun jälkeen uudelleen samalla avaimella ja rungolla: toisto palauttaa alkuperäisen vastauksen.
 
 Jokaisella hylätyllä vastauksella on yksi näistä koodeista:
 
@@ -503,12 +507,12 @@ Jokaisella hylätyllä vastauksella on yksi näistä koodeista:
 
 Koodeja voidaan lisätä. Käsittele tuntematon koodi arvona `invalid`. `message` ei koskaan toista lähetettyä arvoa.
 
-`allowPartial` ei lievennä muita sääntöjä:
+Kun yhtään vastausta ei voida tallentaa, Swipelux palauttaa `400 validation_error`, ei tallenna mitään ja listaa jokaisen hylätyn vastauksen kentässä `errors[]`, ja syy on kentässä `errors[].code`. Runko, joka ei täytä itse pyyntöskeemaa, esimerkiksi tuntemattoman kentän tai väärän tyypin vuoksi, palauttaa myös `400 validation_error`.
 
-- Pyynnön on edelleen vastattava jokaiseen vaatimukseen, johon sen pitäisi vastata ilman kenttää. Vastaamattomat avoimet vaatimukset palauttavat edelleen `422 task_submission_incomplete`.
-- Runko, joka ei täytä itse pyyntöskeemaa, esimerkiksi tuntemattoman kentän tai väärän tyypin vuoksi, palauttaa edelleen `400 validation_error`.
-- Kun yhtään vastausta ei voida säilyttää, Swipelux palauttaa `400 validation_error`, ei tallenna mitään ja listaa jokaisen hylätyn vastauksen kentässä `errors[]`.
-- `refusedAnswers` on mukana, mahdollisesti tyhjänä, täsmälleen silloin, kun pyyntö lähetti `"allowPartial": true`. Toisto samalla `Idempotency-Key`-arvolla palauttaa samat `refusedAnswers`.
+`allowPartial` on vanhentunut, joten jätä se pois. Molemmat arvot toimivat edelleen, ja molemmat edellyttävät vastausta jokaiseen avoimeen vaatimukseen. Yhden pois jättäminen palauttaa `422 task_submission_incomplete`. Jotkin yksityishenkilöiden henkilöllisyystehtävät hyväksyvät osajoukon.
+
+- `"allowPartial": true`: Swipelux tallentaa kelvolliset vastaukset ja listaa muut kentässä `refusedAnswers`.
+- `"allowPartial": false`: yksi hylätty vastaus saa koko pyynnön epäonnistumaan, eikä Swipelux tallenna mitään. Vastaus on `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` tai `409 absence_conflicts_with_profile`.
 
 Lue tehtävä uudelleen ennen kuin korjaat hylätyn vastauksen. Hylätty vaatimus on yleensä edelleen `action_required`, mutta asiakirjapyyntöön voi jo vastata tallennettu tiedosto. Lähetä korjaukset uudella `taskRevision`-arvolla ja uudella `Idempotency-Key`-arvolla. Lähetä ehdollinen vastaus yhdessä sitä ohjaavan vastauksen kanssa.
 

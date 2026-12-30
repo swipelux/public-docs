@@ -104,9 +104,11 @@ Current reason codes:
 | `legal_form_unsupported` | The bank does not accept the customer's legal form. |
 | `customer_type_unsupported` | The bank does not accept the customer's type. |
 | `industry_unsupported` | The bank does not accept businesses in the customer's industry. |
+| `terminal_rejection` | The bank already declined this customer. |
+| `bank_service_ending` | The bank is ending this service and takes no new requests. `message` gives the date. |
 | `sandbox_unsupported` | Sandbox only. The bank is not available in sandbox, where named ACH, Wire, and SWIFT are served at JPMorgan Chase (`jpmorgan`) only. |
 
-Handle unknown codes without code changes, because Swipelux can add new codes. A bank never appears in both `institutions` and `unavailableInstitutions`. `unavailableInstitutions` is always present and is `[]` on pooled and non-bank entries. A bank that is in neither list is left out for a reason unrelated to this customer. Naming an unavailable bank in a capability request still returns [`422 capability_institutions_unsupported`](/integration/errors#capability-institutions-unsupported).
+Handle unknown codes without code changes, because Swipelux can add new codes. A bank never appears in both `institutions` and `unavailableInstitutions`. `unavailableInstitutions` is always present and is `[]` when no bank is excluded. A bank that is in neither list is left out for a reason unrelated to this customer. Naming an unavailable bank in a capability request still returns [`422 capability_institutions_unsupported`](/integration/errors#capability-institutions-unsupported).
 
 ### Check where an account can open
 
@@ -150,7 +152,7 @@ For `now` and `after_approval`, `currencies` lists only the currencies a request
 
 On entries whose `directions` include `payin`, a bank can also return `settlement`, a list of `{ "currency": "USDC", "networks": [...] }` items. When it is present, an issued account request at that bank must use a `settlement.currency` and a settlement wallet network from this list, or it returns `400 invalid_settlement_target` or `422 account_method_not_supported`. An empty list means the bank accepts no settlement target right now, and the field is omitted when the general account rules apply. Network values can change, so read them from the response instead of hard-coding them.
 
-GBP `faster_payments_named` accounts are held at Banking Circle S.A., which opens them only for businesses registered in, and individuals resident in, the countries on [List F](/knowledge-base/compliance/jurisdictions-and-availability#country-lists). GBP payouts (`faster_payments_pooled`) go through the same bank. These payouts and the AUD `npp_pooled` accounts aren't available to businesses registered in, or individuals resident in, Algeria (`DZ`), Bangladesh (`BD`), Egypt (`EG`), India (`IN`), Indonesia (`ID`), Kenya (`KE`), Morocco (`MA`), Nigeria (`NG`), or Pakistan (`PK`).
+GBP `faster_payments_named` accounts are held at Banking Circle S.A., which opens them only for businesses registered in, and individuals resident in, the countries on [List F](/knowledge-base/compliance/jurisdictions-and-availability#country-lists). GBP payouts (`faster_payments_pooled`) go through the same bank. These payouts and AUD payouts (`npp_pooled`) aren't available to businesses registered in, or individuals resident in, Algeria (`DZ`), Bangladesh (`BD`), Egypt (`EG`), India (`IN`), Indonesia (`ID`), Kenya (`KE`), Morocco (`MA`), Nigeria (`NG`), or Pakistan (`PK`).
 
 Decide whether to offer account opening at a bank from `accountOpening` only. `institutions` answers a different question: where a new capability request may go. It can list a single default bank while another bank has already approved the customer.
 
@@ -381,8 +383,6 @@ Every `verificationSessions[]` entry in task reads and customer task detail incl
 
 For new individual intake tasks, the hosted identity session covers only the ID document, selfie, and proof of address. Proof-of-funds requirements, such as `proof_of_funds`, `source_of_funds_document`, `named_source_of_funds_document`, and `sole_proprietor_document`, are not part of the hosted session. [Upload](#upload-documents) and submit those documents directly. Swipelux reviews them, and the task stays open until they are accepted.
 
-A hosted answer to a profile requirement for a structured value, such as an address or tax identifiers, must pass the same schema and constraint checks as a direct answer. When it does not, the requirement stays open. A requirement that Swipelux returns to `action_required` for this reason carries `reviewFeedback.code: hosted_profile_direct_submission_required`. Collect that value from the customer and submit it as an [API answer](#api-answers).
-
 ### Import an existing identity verification
 
 If you already verify individuals in your own account with Swipelux's identity verification provider, you can import that verification into the identity session of the customer's intake task instead of sending the customer through the hosted flow. This option is for individual customers only. Businesses and related parties are not supported. You can import through the API or, in a live space, from the [merchant panel](#import-from-the-merchant-panel). Import works in live spaces only: test the rest of your integration in sandbox, and make your first import in live.
@@ -428,14 +428,27 @@ The import fills only the requirements listed in `coveredRequirementIds`: the ID
 
 #### Refused verification items
 
-When the checks refuse an item in a hosted or imported verification and the customer can replace it, the session returns to `action_required`. The refused requirement carries `reviewFeedback`:
+When a check refuses an item that the customer can replace, the requirement returns to `action_required` and carries `reviewFeedback`. This applies to hosted and imported verifications, and to ID documents and selfies you submit as [API answers](#api-answers). After a hosted or imported verification, the session also returns to `action_required`.
 
 | `reviewFeedback.code` | Meaning |
 | --- | --- |
 | `verification_photo_unusable` | A photo or document was unreadable, damaged, or incomplete. |
 | `verification_item_not_accepted` | The item could not be verified. |
+| `identity_document_unreadable` | The ID document could not be read. |
+| `identity_document_cut_off` | Part of the ID document is cut off. |
+| `identity_document_expired` | The ID document has expired or expires too soon. |
+| `identity_document_incomplete` | A side or page of the ID document is missing. |
+| `identity_document_not_original` | The file is a screenshot, a copy, or a photo of a screen, not a photo of the original ID document. |
+| `identity_document_not_accepted` | The ID document's type or issuing country is not accepted for this request. The customer needs a different ID document. |
+| `identity_document_not_verified` | The ID document could not be verified. |
+| `selfie_unusable` | The selfie does not show the whole face clearly. |
+| `selfie_not_original` | The selfie is a photo of a screen, a document, or a printed picture. |
+| `selfie_not_matched` | The selfie does not match the ID document. |
+| `selfie_live_check` | The selfie does not match the ID document again. The customer must finish the session's hosted link. |
 
-Do not import again: the import returns `409 verification_already_started`. Ask the customer to replace the item through the session's hosted link, or submit a new file as an [API answer](#api-answers). When you submit files yourself, answer every covered requirement that is still `action_required`, such as the selfie, even if it has no `reviewFeedback`.
+Show `reviewFeedback.message` to the customer. It says what to provide next, also for a code you do not know.
+
+For `selfie_live_check`, send the customer to the session's hosted link. Do not submit another selfie file. For any other code, ask the customer to replace the item through the hosted link, or submit a new file as an [API answer](#api-answers). After a hosted or imported verification, do not import again: the import returns `409 verification_already_started`. When you submit files yourself, answer every covered requirement that is still `action_required`, such as the selfie, even if it has no `reviewFeedback`.
 
 A requirement that already has a submission in review does not get this feedback.
 
@@ -488,6 +501,13 @@ When the file belongs to a related party, such as an owner or a director, add th
 
 When the file is the customer's own, such as a company's certificate of incorporation, add `--form "subjectType=customer"` to the upload. The document then counts only for the customer: Swipelux offers and reuses it only on requests about the customer. `customer` is the only value the field accepts, and you cannot combine it with `relatedPartyId` or with the `taskId` of a task about a related party. Otherwise the upload returns `400 validation_error` with a `subject_type` error at `/subjectType`, and Swipelux stores nothing. Each document resource says whose file it is as `subjectType`: `customer`, `related_party`, or `null` when the upload named neither.
 
+To replace a document, add `--form "replacesDocumentId=${OLD_DOCUMENT_ID}"` to the upload. Swipelux stores the new document and archives the old one in one step. Your key also needs the `documents:delete` permission. Read `data.replacedDocument.status` in the response:
+
+- `archived`: the new document took the old one's place.
+- `uploaded`: the old document stays active next to the new one, because a bank review or a task answer under review still relies on it. Archive it with `DELETE /v3/customers/{customerId}/documents/{documentId}` after the review.
+
+When `replacesDocumentId` does not name an active document of this customer, for example because it is already archived, the upload returns `400 validation_error` with a `document` error at `/replacesDocumentId`, and Swipelux stores nothing. Send `type`, `taskId`, `relatedPartyId` and `subjectType` as for any upload: the new document does not take them from the old one.
+
 Every v3 document resource includes `contentSha256`, the SHA-256 digest of the stored file as `sha256:` followed by the lowercase hex digest. Two documents with the same digest are byte-identical. To check whether a file is one the customer already uploaded, for example a file a reviewer asked to replace, compute its SHA-256 before you upload it and compare it with `contentSha256` on the documents that the earlier submission's answers reference in `documentIds`. The field is `null` for documents stored before Swipelux recorded digests.
 
 A document answer must include at least one file that was not already returned for that request. When every file in the answer was returned in an earlier review, Swipelux refuses the answer with `documents_already_returned`. You can resend earlier files together with a new one. Read the review feedback before asking for a replacement. If the reviewer returned a file by mistake, contact support with the task and document IDs.
@@ -514,7 +534,7 @@ To retrieve a stored file later, call [`GET /v3/customers/{customerId}/documents
 
 ### API answers
 
-Submit one complete answer set for the current revision with [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission):
+Submit answers for the current revision with [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission). Send them all together, or in batches as each one is ready:
 
 ```bash Submit task answers
 curl --request POST \
@@ -538,18 +558,17 @@ curl --request POST \
 JSON
 ```
 
-Take every requirement ID and answer type from the latest task. If you receive [`409 task_changed`](/integration/errors#task-changed), refetch the task and rebuild the submission from the new revision. Keep the document IDs that still fit. For `422 task_submission_incomplete`, check every open requirement, including any that your answers made required. Send the complete set with a new `Idempotency-Key` for the changed request. Reuse the document IDs.
+Take every requirement ID and answer type from the latest task. If you receive [`409 task_changed`](/integration/errors#task-changed), refetch the task and rebuild the submission from the new revision. Keep the document IDs that still fit. Use a new `Idempotency-Key` for the changed request.
 
 To give the Swipelux reviewer context, such as why a document does not exactly match the request, add an optional top-level `note` of up to 1000 characters. Swipelux trims leading and trailing whitespace and treats a blank note as absent. A note that contains a Swipelux form link returns `400`. Only Swipelux reviewers read the note. Reads of the submission or task do not return it, and webhooks do not include it.
 
-#### Keep valid answers with `allowPartial`
+#### Save answers in batches {#keep-valid-answers-with-allowpartial}
 
-By default, one refused answer fails the whole request and Swipelux stores nothing. The response is `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned`, or `409 absence_conflicts_with_profile`. Add `"allowPartial": true` when you want Swipelux to store the valid answers and refuse only the invalid ones:
+You do not have to answer a task all at once. Swipelux saves the valid answers in a request, refuses the invalid ones, and leaves unanswered requirements open. In this example, one of the two answers names an unknown document:
 
-```json Partial submission request
+```json Submission with one invalid answer
 {
   "taskRevision": 3,
-  "allowPartial": true,
   "answers": [
     { "requirementId": "req_a", "answer": { "type": "text", "value": "Salary" } },
     { "requirementId": "req_b", "answer": { "type": "document", "documentIds": ["doc_unknown"] } }
@@ -557,11 +576,12 @@ By default, one refused answer fails the whole request and Swipelux stores nothi
 }
 ```
 
-Swipelux returns `201` with the stored submission in `data`, holding only the kept answers, and lists the others in `refusedAnswers`:
+Swipelux returns `201`. `data` holds the saved answers, `refusedAnswers` lists the others, and `task` shows what is still open:
 
-```json Partial submission response
+```json Submission response
 {
   "data": { "id": "sub_000000000000000001", "outcome": "in_review", "answers": [{ "requirementId": "req_a" }] },
+  "task": { "id": "tsk_000000000000000001", "revision": 4, "status": "action_required", "remainingRequirementIds": ["req_b"] },
   "refusedAnswers": [
     {
       "requirementId": "req_b",
@@ -572,6 +592,10 @@ Swipelux returns `201` with the stored submission in `data`, holding only the ke
   ]
 }
 ```
+
+A `201` means that the valid answers are saved, not that the task is finished. Check `task.status` before you tell a customer they are done, even when `task.remainingRequirementIds` is empty. The task moves on by itself when nothing is left to answer. Some profile answers are accepted at once. Others wait for review, for example when you send one after the documents of the same task.
+
+Send the next batch with `task.revision` as `taskRevision` and a new `Idempotency-Key`. After a timeout, retry with the same key and body: a replay returns the original response.
 
 Each refused answer has one of these codes:
 
@@ -585,35 +609,39 @@ Each refused answer has one of these codes:
 
 More codes can be added. Treat an unknown code as `invalid`. `message` never repeats the submitted value.
 
-`allowPartial` does not relax the other rules:
+When no answer can be saved, Swipelux returns `400 validation_error`, stores nothing, and lists every refused answer in `errors[]`, with the reason in `errors[].code`. A body that fails the request schema itself, such as an unknown field or a wrong type, also returns `400 validation_error`.
 
-- The request must still answer every requirement it would have to answer without the field. Unanswered open requirements still return `422 task_submission_incomplete`.
-- A body that fails the request schema itself, such as an unknown field or a wrong type, still returns `400 validation_error`.
-- When no answer can be kept, Swipelux returns `400 validation_error`, stores nothing, and lists every refused answer in `errors[]`.
-- `refusedAnswers` is present, possibly empty, exactly when the request sent `"allowPartial": true`. A replay with the same `Idempotency-Key` returns the same `refusedAnswers`.
+`allowPartial` is deprecated, so leave it out. Both values still work, and both require an answer to every open requirement, including any that your answers made required. A request that misses one returns `422 task_submission_incomplete`. Some identity tasks for individuals accept a subset.
+
+- `"allowPartial": true`: Swipelux saves the valid answers and lists the others in `refusedAnswers`.
+- `"allowPartial": false`: one refused answer fails the whole request, and Swipelux stores nothing. The response is `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned`, or `409 absence_conflicts_with_profile`.
 
 Before you correct a refused answer, read the task again. A refused requirement is normally still `action_required`, but a document request can already be answered by a file on record. Submit the corrections with the new `taskRevision` and a fresh `Idempotency-Key`. Send a conditional answer together with its controlling answer.
 
 #### Withdraw a submission awaiting review
 
-To correct a submission that is still `in_review`, take it back with `POST /v3/customers/{customerId}/tasks/{taskId}/withdrawals`. The request has no body and needs an `Idempotency-Key`. API keys need `accounts:write`, `customers:read`, and `customers:write`, as for submissions:
+To correct a submission that is still `in_review`, take it back with `POST /v3/customers/{customerId}/tasks/{taskId}/withdrawals`. The request needs an `Idempotency-Key`, and its body is optional. API keys need `accounts:write`, `customers:read`, and `customers:write`, as for submissions:
 
 ```bash Withdraw task submission
 curl --request POST \
   "${API_BASE}/v3/customers/${CUSTOMER_ID}/tasks/${TASK_ID}/withdrawals" \
   --header "X-API-Key: ${SWIPELUX_API_KEY}" \
-  --header "Idempotency-Key: task-withdrawal-001"
+  --header "Idempotency-Key: task-withdrawal-001" \
+  --header "Content-Type: application/json" \
+  --data '{}'
 ```
 
 Swipelux returns `200` with the submission in `data`. Its `outcome` becomes `withdrawn`, its answers return to `action_required` without `reviewFeedback`, and the next submission starts a new `remediationRound`. Requirements already accepted and the customer profile stay unchanged. Answers that Swipelux filled from the profile or from files on record stay in review. You can withdraw as many times as you need. Read the task again, then submit corrected answers.
+
+When more than one submission awaits review, name the answer to correct in the body, for example `{"requirementId": "req_..."}`. Swipelux then takes back every submission of the task that awaits review and returns the one with the named answer. If you name the country of residence, the residential address, tax identifiers, US-person answer, and proof of address also return to `action_required`, even when they were accepted or came from the profile.
 
 Some tasks ask only for details that a bank's application was missing. If the bank has since received that application, the withdrawal closes the task instead of returning the answers. The task becomes `canceled`, or `satisfied` when it holds an accepted answer, and a new submission returns `409 task_changed` with the task's `currentStatus`.
 
 Swipelux refuses a withdrawal in these cases:
 
 - `404 task_not_found`: the task does not exist for this customer.
-- `409 task_not_in_review`: no single submission awaits review (none does, or more than one does, for example a partial submission and its correction), or the task is past its deadline.
-- `409 submission_already_forwarded`: the bank reviews this task directly, or Swipelux already sent the submission on for review. Tasks created with `POST /v3/sandbox/tasks` also return it.
+- `409 task_not_in_review`: no submission awaits review, more than one does and the request names no answer, the named answer is not awaiting review, or the task is past its deadline.
+- `409 submission_already_forwarded`: the bank reviews this task directly, or Swipelux already sent the submission on for review. A request that names an answer also returns it when a bank has received or refused the application. Tasks created with `POST /v3/sandbox/tasks` also return it.
 
 Submission `outcome` can now be `withdrawn`. Update any client that checks `outcome` against a fixed list.
 

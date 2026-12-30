@@ -729,6 +729,10 @@ test("holds back unreleased destination types from unions and type enums", () =>
       },
     },
   };
+  source["x-swipelux-payment-methods"] = [
+    { id: "pix_pooled", destinationTypes: ["pix", "pix_safe", "ted"] },
+    { id: "ach_pooled", destinationTypes: ["ach"] },
+  ];
 
   const { spec, transformations } = prepareOpenApi(source, SOURCE_SHA256);
   const prepared = spec.paths["/v3/customers/{customerId}/tasks"].post;
@@ -753,10 +757,16 @@ test("holds back unreleased destination types from unions and type enums", () =>
     spec.components.schemas.Destination.properties.destinationTypes.items.enum,
     ["pix", "pix_safe"],
   );
+  assert.deepEqual(
+    spec["x-swipelux-payment-methods"].map(
+      ({ destinationTypes }) => destinationTypes,
+    ),
+    [["pix", "pix_safe"], ["ach"]],
+  );
   assert.equal(JSON.stringify(spec).includes('"ted"'), false);
   assert.equal(
     transformations.filter((item) => item.reason === reason).length,
-    4,
+    5,
   );
   assert.doesNotThrow(() =>
     compareSourceToPrepared(source, spec, transformations),

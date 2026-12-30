@@ -432,7 +432,7 @@ Per recuperar més tard un fitxer emmagatzemat, crida [`GET /v3/customers/{custo
 
 ### Respostes via API {#api-answers}
 
-Envia un conjunt complet de respostes per a la revisió actual amb [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission):
+Envia respostes per a la revisió actual amb [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission). Pots enviar-les totes juntes o per lots, a mesura que cadascuna estigui llesta:
 
 ```bash Submit task answers
 curl --request POST \
@@ -460,14 +460,13 @@ Extreu cada ID de requisit i tipus de resposta de la tasca més recent. Si l'API
 
 Per donar context al revisor de Swipelux, per exemple per què un document no coincideix exactament amb la sol·licitud, afegeix un `note` opcional de nivell superior de fins a 1000 caràcters. Swipelux elimina els espais en blanc inicials i finals i tracta una nota buida com a absent. Una nota que conté un enllaç a un formulari de Swipelux retorna `400`. Només els revisors de Swipelux llegeixen la nota. Les lectures de l'enviament o de la tasca no la retornen, i els webhooks no la inclouen.
 
-#### Conserva les respostes vàlides amb `allowPartial` {#keep-valid-answers-with-allowpartial}
+#### Desa les respostes per lots {#keep-valid-answers-with-allowpartial}
 
-Per defecte, una resposta rebutjada fa fallar tota la petició i Swipelux no desa res. La resposta és `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` o `409 absence_conflicts_with_profile`. Afegeix `"allowPartial": true` quan vulguis que Swipelux desi les respostes vàlides i rebutgi només les no vàlides:
+No cal respondre tota la tasca de cop. Swipelux desa les respostes vàlides d'una petició, rebutja les no vàlides i deixa oberts els requisits sense resposta. En aquest exemple, una de les dues respostes fa referència a un document desconegut:
 
-```json Partial submission request
+```json Submission with one invalid answer
 {
   "taskRevision": 3,
-  "allowPartial": true,
   "answers": [
     { "requirementId": "req_a", "answer": { "type": "text", "value": "Salary" } },
     { "requirementId": "req_b", "answer": { "type": "document", "documentIds": ["doc_unknown"] } }
@@ -475,11 +474,12 @@ Per defecte, una resposta rebutjada fa fallar tota la petició i Swipelux no des
 }
 ```
 
-Swipelux retorna `201` amb l'enviament desat a `data`, que conté només les respostes conservades, i llista les altres a `refusedAnswers`:
+Swipelux retorna `201`. `data` conté les respostes desades, `refusedAnswers` llista les altres i `task` mostra què queda obert:
 
-```json Partial submission response
+```json Submission response
 {
   "data": { "id": "sub_000000000000000001", "outcome": "in_review", "answers": [{ "requirementId": "req_a" }] },
+  "task": { "id": "tsk_000000000000000001", "revision": 4, "status": "action_required", "remainingRequirementIds": ["req_b"] },
   "refusedAnswers": [
     {
       "requirementId": "req_b",
@@ -490,6 +490,10 @@ Swipelux retorna `201` amb l'enviament desat a `data`, que conté només les res
   ]
 }
 ```
+
+Un `201` vol dir que les respostes vàlides s'han desat, no que la tasca s'hagi acabat. Comprova `task.status` abans de dir a un client que ha acabat, encara que `task.remainingRequirementIds` sigui buit. La tasca avança sola quan no queda res per respondre.
+
+Envia el lot següent amb `task.revision` com a `taskRevision` i un `Idempotency-Key` nou. Després d'un temps d'espera esgotat, torna-ho a provar amb la mateixa clau i el mateix cos: la repetició retorna la resposta original.
 
 Cada resposta rebutjada té un d'aquests codis:
 
@@ -503,12 +507,12 @@ Cada resposta rebutjada té un d'aquests codis:
 
 Se'n poden afegir més codis. Tracta un codi desconegut com a `invalid`. `message` mai no repeteix el valor enviat.
 
-`allowPartial` no relaxa les altres regles:
+Quan no es pot desar cap resposta, Swipelux retorna `400 validation_error`, no desa res i llista cada resposta rebutjada a `errors[]`, amb el motiu a `errors[].code`. Un cos que no compleix el mateix esquema de la petició, com ara un camp desconegut o un tipus incorrecte, també retorna `400 validation_error`.
 
-- La petició ha de continuar responent tots els requisits que hauria de respondre sense el camp. Els requisits oberts sense resposta continuen retornant `422 task_submission_incomplete`.
-- Un cos que no compleix el mateix esquema de la petició, com ara un camp desconegut o un tipus incorrecte, continua retornant `400 validation_error`.
-- Quan no es pot conservar cap resposta, Swipelux retorna `400 validation_error`, no desa res i llista cada resposta rebutjada a `errors[]`.
-- `refusedAnswers` és present, possiblement buit, exactament quan la petició ha enviat `"allowPartial": true`. Una repetició amb el mateix `Idempotency-Key` retorna els mateixos `refusedAnswers`.
+`allowPartial` està obsolet: no l'enviïs. Tots dos valors continuen funcionant, i tots dos exigeixen una resposta a cada requisit obert. Una petició que n'omet un retorna `422 task_submission_incomplete`. Algunes tasques d'identitat per a persones físiques accepten un subconjunt.
+
+- `"allowPartial": true`: Swipelux desa les respostes vàlides i llista les altres a `refusedAnswers`.
+- `"allowPartial": false`: una resposta rebutjada fa fallar tota la petició i Swipelux no desa res. La resposta és `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` o `409 absence_conflicts_with_profile`.
 
 Abans de corregir una resposta rebutjada, torna a llegir la tasca. Un requisit rebutjat normalment continua a `action_required`, però una sol·licitud de document ja pot estar resposta per un fitxer registrat. Envia les correccions amb el nou `taskRevision` i un `Idempotency-Key` nou. Envia una resposta condicional juntament amb la resposta que la controla.
 

@@ -1233,7 +1233,7 @@ test("validates the committed redirect inventory", () => {
     readFileSync("docs/redirect-inventory.json", "utf8"),
   );
 
-  assert.equal(inventory.length, 206);
+  assert.equal(inventory.length, 208);
   assert.deepEqual(
     validateRedirectInventory(inventory, {
       expectedDestinations: ALL_APPROVED_REDIRECT_DESTINATIONS,
