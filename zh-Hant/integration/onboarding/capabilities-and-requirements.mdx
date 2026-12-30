@@ -432,7 +432,7 @@ curl --request POST \
 
 ### API 答覆 {#api-answers}
 
-使用 [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission) 為當前版本提交一組完整的答覆:
+使用 [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission) 為當前版本提交答覆。您可以一次全部傳送,也可以在每個答覆準備好後分批傳送:
 
 ```bash Submit task answers
 curl --request POST \
@@ -460,14 +460,13 @@ JSON
 
 若要向 Swipelux 審核人員提供背景資訊(例如某份文件為何與請求不完全相符),請加入一個選用的頂層 `note`,最多 1000 個字元。Swipelux 會移除前後空白,並將空白備註視為未提供。包含 Swipelux 表單連結的備註會傳回 `400`。只有 Swipelux 審核人員會閱讀該備註。讀取提交或任務時不會傳回該備註,webhook 中也不包含它。
 
-#### 使用 `allowPartial` 保留有效回答 {#keep-valid-answers-with-allowpartial}
+#### 分批儲存回答 {#keep-valid-answers-with-allowpartial}
 
-預設情況下,一個被拒絕的回答會讓整個請求失敗,Swipelux 不會儲存任何內容。回應為 `400 validation_error`、`400 invalid_document_reference`, `400 documents_already_returned` 或 `409 absence_conflicts_with_profile`。若您希望 Swipelux 儲存有效的回答,只拒絕無效的回答,請加入 `"allowPartial": true`:
+您不必一次回答整個任務。Swipelux 會儲存請求中有效的回答,拒絕無效的回答,並讓未回答的要求保持開放。在此範例中,兩個回答之一引用了未知文件:
 
-```json Partial submission request
+```json Submission with one invalid answer
 {
   "taskRevision": 3,
-  "allowPartial": true,
   "answers": [
     { "requirementId": "req_a", "answer": { "type": "text", "value": "Salary" } },
     { "requirementId": "req_b", "answer": { "type": "document", "documentIds": ["doc_unknown"] } }
@@ -475,11 +474,12 @@ JSON
 }
 ```
 
-Swipelux 會傳回 `201`,`data` 中是已儲存的提交,只包含保留的回答,其餘回答則列在 `refusedAnswers` 中:
+Swipelux 會傳回 `201`。`data` 中是已儲存的回答,`refusedAnswers` 列出其餘回答,`task` 顯示仍開放的內容:
 
-```json Partial submission response
+```json Submission response
 {
   "data": { "id": "sub_000000000000000001", "outcome": "in_review", "answers": [{ "requirementId": "req_a" }] },
+  "task": { "id": "tsk_000000000000000001", "revision": 4, "status": "action_required", "remainingRequirementIds": ["req_b"] },
   "refusedAnswers": [
     {
       "requirementId": "req_b",
@@ -490,6 +490,10 @@ Swipelux 會傳回 `201`,`data` 中是已儲存的提交,只包含保留的回�
   ]
 }
 ```
+
+`201` 表示有效的回答已儲存,並不表示任務已完成。在告知客戶已完成之前,請檢查 `task.status`,即使 `task.remainingRequirementIds` 為空也要檢查。當沒有需要回答的內容時,任務會自動推進。
+
+傳送下一批時,請將 `task.revision` 用作 `taskRevision`,並使用新的 `Idempotency-Key`。逾時後,請使用相同的金鑰與請求本文重試:重送會傳回原始回應。
 
 每個被拒絕的回答都帶有以下其中一個代碼:
 
@@ -503,12 +507,12 @@ Swipelux 會傳回 `201`,`data` 中是已儲存的提交,只包含保留的回�
 
 日後可能新增代碼。請將未知代碼視為 `invalid`。`message` 從不重複所提交的值。
 
-`allowPartial` 不會放寬其他規則:
+若沒有任何回答可以儲存,Swipelux 會傳回 `400 validation_error`,不儲存任何內容,並在 `errors[]` 中列出每個被拒絕的回答,原因在 `errors[].code` 中。本身就不符合請求結構描述的請求本文(例如含有未知欄位或類型錯誤)也會傳回 `400 validation_error`。
 
-- 請求仍必須回答在未使用此欄位時需要回答的每個要求。未回答的開放要求仍會傳回 `422 task_submission_incomplete`。
-- 本身就不符合請求結構描述的請求本文(例如含有未知欄位或類型錯誤)仍會傳回 `400 validation_error`。
-- 若沒有任何回答可以保留,Swipelux 會傳回 `400 validation_error`,不儲存任何內容,並在 `errors[]` 中列出每個被拒絕的回答。
-- 唯有在請求傳送了 `"allowPartial": true` 時,`refusedAnswers` 才會出現(可能為空)。使用相同 `Idempotency-Key` 重送會傳回相同的 `refusedAnswers`。
+`allowPartial` 已棄用,請不要傳送。兩個值仍然有效,但都要求回答每個開放的要求。遺漏任何一個都會傳回 `422 task_submission_incomplete`。部分針對個人的身分任務接受只回答其中一部分。
+
+- `"allowPartial": true`:Swipelux 會儲存有效的回答,並在 `refusedAnswers` 中列出其餘回答。
+- `"allowPartial": false`:一個被拒絕的回答會讓整個請求失敗,Swipelux 不會儲存任何內容。回應為 `400 validation_error`、`400 invalid_document_reference`、`400 documents_already_returned` 或 `409 absence_conflicts_with_profile`。
 
 更正被拒絕的回答之前,請重新讀取任務。被拒絕的要求通常仍為 `action_required`,但文件請求可能已由存檔中的檔案回答。請使用新的 `taskRevision` 與新的 `Idempotency-Key` 提交更正。條件式回答請與控制它的回答一起傳送。
 

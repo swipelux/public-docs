@@ -534,7 +534,7 @@ To retrieve a stored file later, call [`GET /v3/customers/{customerId}/documents
 
 ### API answers
 
-Submit one complete answer set for the current revision with [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission):
+Submit answers for the current revision with [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission). Send them all together, or in batches as each one is ready:
 
 ```bash Submit task answers
 curl --request POST \
@@ -558,18 +558,17 @@ curl --request POST \
 JSON
 ```
 
-Take every requirement ID and answer type from the latest task. If you receive [`409 task_changed`](/integration/errors#task-changed), refetch the task and rebuild the submission from the new revision. Keep the document IDs that still fit. For `422 task_submission_incomplete`, check every open requirement, including any that your answers made required. Send the complete set with a new `Idempotency-Key` for the changed request. Reuse the document IDs.
+Take every requirement ID and answer type from the latest task. If you receive [`409 task_changed`](/integration/errors#task-changed), refetch the task and rebuild the submission from the new revision. Keep the document IDs that still fit. Use a new `Idempotency-Key` for the changed request.
 
 To give the Swipelux reviewer context, such as why a document does not exactly match the request, add an optional top-level `note` of up to 1000 characters. Swipelux trims leading and trailing whitespace and treats a blank note as absent. A note that contains a Swipelux form link returns `400`. Only Swipelux reviewers read the note. Reads of the submission or task do not return it, and webhooks do not include it.
 
-#### Keep valid answers with `allowPartial`
+#### Save answers in batches {#keep-valid-answers-with-allowpartial}
 
-By default, one refused answer fails the whole request and Swipelux stores nothing. The response is `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned`, or `409 absence_conflicts_with_profile`. Add `"allowPartial": true` when you want Swipelux to store the valid answers and refuse only the invalid ones:
+You do not have to answer a task all at once. Swipelux saves the valid answers in a request, refuses the invalid ones, and leaves unanswered requirements open. In this example, one of the two answers names an unknown document:
 
-```json Partial submission request
+```json Submission with one invalid answer
 {
   "taskRevision": 3,
-  "allowPartial": true,
   "answers": [
     { "requirementId": "req_a", "answer": { "type": "text", "value": "Salary" } },
     { "requirementId": "req_b", "answer": { "type": "document", "documentIds": ["doc_unknown"] } }
@@ -577,11 +576,12 @@ By default, one refused answer fails the whole request and Swipelux stores nothi
 }
 ```
 
-Swipelux returns `201` with the stored submission in `data`, holding only the kept answers, and lists the others in `refusedAnswers`:
+Swipelux returns `201`. `data` holds the saved answers, `refusedAnswers` lists the others, and `task` shows what is still open:
 
-```json Partial submission response
+```json Submission response
 {
   "data": { "id": "sub_000000000000000001", "outcome": "in_review", "answers": [{ "requirementId": "req_a" }] },
+  "task": { "id": "tsk_000000000000000001", "revision": 4, "status": "action_required", "remainingRequirementIds": ["req_b"] },
   "refusedAnswers": [
     {
       "requirementId": "req_b",
@@ -592,6 +592,10 @@ Swipelux returns `201` with the stored submission in `data`, holding only the ke
   ]
 }
 ```
+
+A `201` means that the valid answers are saved, not that the task is finished. Check `task.status` before you tell a customer they are done, even when `task.remainingRequirementIds` is empty. The task moves on by itself when nothing is left to answer. Some profile answers are accepted at once. Others wait for review, for example when you send one after the documents of the same task.
+
+Send the next batch with `task.revision` as `taskRevision` and a new `Idempotency-Key`. After a timeout, retry with the same key and body: a replay returns the original response.
 
 Each refused answer has one of these codes:
 
@@ -605,12 +609,12 @@ Each refused answer has one of these codes:
 
 More codes can be added. Treat an unknown code as `invalid`. `message` never repeats the submitted value.
 
-`allowPartial` does not relax the other rules:
+When no answer can be saved, Swipelux returns `400 validation_error`, stores nothing, and lists every refused answer in `errors[]`, with the reason in `errors[].code`. A body that fails the request schema itself, such as an unknown field or a wrong type, also returns `400 validation_error`.
 
-- The request must still answer every requirement it would have to answer without the field. Unanswered open requirements still return `422 task_submission_incomplete`.
-- A body that fails the request schema itself, such as an unknown field or a wrong type, still returns `400 validation_error`.
-- When no answer can be kept, Swipelux returns `400 validation_error`, stores nothing, and lists every refused answer in `errors[]`.
-- `refusedAnswers` is present, possibly empty, exactly when the request sent `"allowPartial": true`. A replay with the same `Idempotency-Key` returns the same `refusedAnswers`.
+`allowPartial` is deprecated, so leave it out. Both values still work, and both require an answer to every open requirement, including any that your answers made required. A request that misses one returns `422 task_submission_incomplete`. Some identity tasks for individuals accept a subset.
+
+- `"allowPartial": true`: Swipelux saves the valid answers and lists the others in `refusedAnswers`.
+- `"allowPartial": false`: one refused answer fails the whole request, and Swipelux stores nothing. The response is `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned`, or `409 absence_conflicts_with_profile`.
 
 Before you correct a refused answer, read the task again. A refused requirement is normally still `action_required`, but a document request can already be answered by a file on record. Submit the corrections with the new `taskRevision` and a fresh `Idempotency-Key`. Send a conditional answer together with its controlling answer.
 

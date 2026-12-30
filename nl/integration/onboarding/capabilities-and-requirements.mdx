@@ -432,7 +432,7 @@ Om een opgeslagen bestand later op te halen, roep je [`GET /v3/customers/{custom
 
 ### API-antwoorden {#api-answers}
 
-Dien één volledige antwoordset in voor de huidige revisie met [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission):
+Dien antwoorden in voor de huidige revisie met [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission). Je kunt ze allemaal tegelijk versturen of in delen, zodra elk antwoord klaar is:
 
 ```bash Submit task answers
 curl --request POST \
@@ -460,14 +460,13 @@ Neem elke requirement-ID en elk antwoordtype uit de nieuwste taak. Als de API me
 
 Om de beoordelaar van Swipelux context te geven, bijvoorbeeld waarom een document niet precies overeenkomt met het verzoek, voeg je een optionele `note` op het hoogste niveau van maximaal 1000 tekens toe. Swipelux verwijdert witruimte aan het begin en einde en behandelt een lege notitie als afwezig. Een notitie met een link naar een Swipelux-formulier retourneert `400`. Alleen beoordelaars van Swipelux lezen de notitie. Reads van de submission of taak retourneren haar niet, en webhooks bevatten haar niet.
 
-#### Behoud geldige antwoorden met `allowPartial` {#keep-valid-answers-with-allowpartial}
+#### Antwoorden in delen opslaan {#keep-valid-answers-with-allowpartial}
 
-Standaard laat één geweigerd antwoord het hele request mislukken en slaat Swipelux niets op. Het antwoord is `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` of `409 absence_conflicts_with_profile`. Voeg `"allowPartial": true` toe wanneer je wilt dat Swipelux de geldige antwoorden opslaat en alleen de ongeldige weigert:
+Je hoeft een taak niet in één keer te beantwoorden. Swipelux slaat de geldige antwoorden in een request op, weigert de ongeldige en laat onbeantwoorde requirements open. In dit voorbeeld verwijst een van de twee antwoorden naar een onbekend document:
 
-```json Partial submission request
+```json Submission with one invalid answer
 {
   "taskRevision": 3,
-  "allowPartial": true,
   "answers": [
     { "requirementId": "req_a", "answer": { "type": "text", "value": "Salary" } },
     { "requirementId": "req_b", "answer": { "type": "document", "documentIds": ["doc_unknown"] } }
@@ -475,11 +474,12 @@ Standaard laat één geweigerd antwoord het hele request mislukken en slaat Swip
 }
 ```
 
-Swipelux retourneert `201` met de opgeslagen submission in `data`, die alleen de behouden antwoorden bevat, en toont de andere in `refusedAnswers`:
+Swipelux retourneert `201`. `data` bevat de opgeslagen antwoorden, `refusedAnswers` toont de andere en `task` laat zien wat nog openstaat:
 
-```json Partial submission response
+```json Submission response
 {
   "data": { "id": "sub_000000000000000001", "outcome": "in_review", "answers": [{ "requirementId": "req_a" }] },
+  "task": { "id": "tsk_000000000000000001", "revision": 4, "status": "action_required", "remainingRequirementIds": ["req_b"] },
   "refusedAnswers": [
     {
       "requirementId": "req_b",
@@ -490,6 +490,10 @@ Swipelux retourneert `201` met de opgeslagen submission in `data`, die alleen de
   ]
 }
 ```
+
+Een `201` betekent dat de geldige antwoorden zijn opgeslagen, niet dat de taak klaar is. Controleer `task.status` voordat je een klant vertelt dat die klaar is, ook als `task.remainingRequirementIds` leeg is. De taak gaat vanzelf verder als er niets meer te beantwoorden is.
+
+Verstuur het volgende deel met `task.revision` als `taskRevision` en een nieuwe `Idempotency-Key`. Probeer het na een time-out opnieuw met dezelfde key en body: een herhaling retourneert het oorspronkelijke antwoord.
 
 Elk geweigerd antwoord heeft een van deze codes:
 
@@ -503,12 +507,12 @@ Elk geweigerd antwoord heeft een van deze codes:
 
 Er kunnen meer codes bijkomen. Behandel een onbekende code als `invalid`. `message` herhaalt nooit de ingediende waarde.
 
-`allowPartial` versoepelt de andere regels niet:
+Wanneer geen enkel antwoord kan worden opgeslagen, retourneert Swipelux `400 validation_error`, slaat niets op en toont elk geweigerd antwoord in `errors[]`, met de reden in `errors[].code`. Een body die al niet aan het requestschema voldoet, zoals een onbekend veld of een verkeerd type, retourneert ook `400 validation_error`.
 
-- Het request moet nog steeds elke requirement beantwoorden die het zonder het veld zou moeten beantwoorden. Onbeantwoorde open requirements retourneren nog steeds `422 task_submission_incomplete`.
-- Een body die al niet aan het requestschema voldoet, zoals een onbekend veld of een verkeerd type, retourneert nog steeds `400 validation_error`.
-- Wanneer geen enkel antwoord kan worden behouden, retourneert Swipelux `400 validation_error`, slaat niets op en toont elk geweigerd antwoord in `errors[]`.
-- `refusedAnswers` is aanwezig, mogelijk leeg, precies wanneer het request `"allowPartial": true` heeft verstuurd. Een herhaling met dezelfde `Idempotency-Key` retourneert dezelfde `refusedAnswers`.
+`allowPartial` is verouderd, dus laat het weg. Beide waarden werken nog en vereisen allebei een antwoord op elke open requirement. Een request dat er een mist, retourneert `422 task_submission_incomplete`. Sommige identiteitstaken voor particulieren accepteren een deelverzameling.
+
+- `"allowPartial": true`: Swipelux slaat de geldige antwoorden op en toont de andere in `refusedAnswers`.
+- `"allowPartial": false`: één geweigerd antwoord laat het hele request mislukken en Swipelux slaat niets op. Het antwoord is `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` of `409 absence_conflicts_with_profile`.
 
 Lees de task opnieuw voordat je een geweigerd antwoord corrigeert. Een geweigerde requirement is normaal gesproken nog `action_required`, maar een documentverzoek kan al beantwoord zijn door een bestand dat al bekend is. Dien de correcties in met de nieuwe `taskRevision` en een nieuwe `Idempotency-Key`. Stuur een voorwaardelijk antwoord samen met het antwoord dat het bepaalt.
 

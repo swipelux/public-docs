@@ -432,7 +432,7 @@ For å hente en lagret fil senere, kall [`GET /v3/customers/{customerId}/documen
 
 ### API-svar {#api-answers}
 
-Send inn ett komplett svarsett for gjeldende revisjon med [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission):
+Send inn svar for gjeldende revisjon med [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission). Du kan sende alle samlet eller i flere omganger, etter hvert som de er klare:
 
 ```bash Submit task answers
 curl --request POST \
@@ -460,14 +460,13 @@ Hent hver krav-ID og svar-type fra siste oppgave. Hvis API-et melder at oppgaven
 
 For å gi den som gjennomgår hos Swipelux kontekst, for eksempel hvorfor et dokument ikke samsvarer nøyaktig med forespørselen, legger du til et valgfritt `note` på toppnivå på opptil 1000 tegn. Swipelux fjerner mellomrom i starten og slutten og behandler et tomt notat som fraværende. Et notat som inneholder en lenke til et Swipelux-skjema, returnerer `400`. Bare de som gjennomgår hos Swipelux, leser notatet. Lesinger av innsendingen eller oppgaven returnerer det ikke, og webhooks inneholder det ikke.
 
-#### Behold gyldige svar med `allowPartial` {#keep-valid-answers-with-allowpartial}
+#### Lagre svar i flere omganger {#keep-valid-answers-with-allowpartial}
 
-Som standard får ett avvist svar hele forespørselen til å feile, og Swipelux lagrer ingenting. Svaret er `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` eller `409 absence_conflicts_with_profile`. Legg til `"allowPartial": true` når du vil at Swipelux skal lagre de gyldige svarene og bare avvise de ugyldige:
+Du trenger ikke å besvare hele oppgaven på én gang. Swipelux lagrer de gyldige svarene i en forespørsel, avviser de ugyldige og lar ubesvarte krav stå åpne. I dette eksempelet viser ett av de to svarene til et ukjent dokument:
 
-```json Partial submission request
+```json Submission with one invalid answer
 {
   "taskRevision": 3,
-  "allowPartial": true,
   "answers": [
     { "requirementId": "req_a", "answer": { "type": "text", "value": "Salary" } },
     { "requirementId": "req_b", "answer": { "type": "document", "documentIds": ["doc_unknown"] } }
@@ -475,11 +474,12 @@ Som standard får ett avvist svar hele forespørselen til å feile, og Swipelux 
 }
 ```
 
-Swipelux returnerer `201` med den lagrede innsendingen i `data`, som bare inneholder svarene som ble beholdt, og lister de andre i `refusedAnswers`:
+Swipelux returnerer `201`. `data` inneholder de lagrede svarene, `refusedAnswers` lister de andre, og `task` viser hva som fortsatt er åpent:
 
-```json Partial submission response
+```json Submission response
 {
   "data": { "id": "sub_000000000000000001", "outcome": "in_review", "answers": [{ "requirementId": "req_a" }] },
+  "task": { "id": "tsk_000000000000000001", "revision": 4, "status": "action_required", "remainingRequirementIds": ["req_b"] },
   "refusedAnswers": [
     {
       "requirementId": "req_b",
@@ -490,6 +490,10 @@ Swipelux returnerer `201` med den lagrede innsendingen i `data`, som bare inneho
   ]
 }
 ```
+
+En `201` betyr at de gyldige svarene er lagret, ikke at oppgaven er ferdig. Sjekk `task.status` før du sier til en kunde at alt er ferdig, også når `task.remainingRequirementIds` er tom. Oppgaven går videre av seg selv når det ikke er mer å svare på.
+
+Send neste omgang med `task.revision` som `taskRevision` og en ny `Idempotency-Key`. Etter et tidsavbrudd prøver du på nytt med samme nøkkel og body: gjentakelsen returnerer det opprinnelige svaret.
 
 Hvert avvist svar har én av disse kodene:
 
@@ -503,12 +507,12 @@ Hvert avvist svar har én av disse kodene:
 
 Flere koder kan bli lagt til. Behandle en ukjent kode som `invalid`. `message` gjentar aldri den innsendte verdien.
 
-`allowPartial` lemper ikke på de andre reglene:
+Når ingen svar kan lagres, returnerer Swipelux `400 validation_error`, lagrer ingenting og lister hvert avvist svar i `errors[]`, med årsaken i `errors[].code`. En body som ikke oppfyller selve forespørselsskjemaet, for eksempel et ukjent felt eller feil type, returnerer også `400 validation_error`.
 
-- Forespørselen må fortsatt besvare hvert krav den måtte besvare uten feltet. Ubesvarte åpne krav returnerer fortsatt `422 task_submission_incomplete`.
-- En body som ikke oppfyller selve forespørselsskjemaet, for eksempel et ukjent felt eller feil type, returnerer fortsatt `400 validation_error`.
-- Når ingen svar kan beholdes, returnerer Swipelux `400 validation_error`, lagrer ingenting og lister hvert avvist svar i `errors[]`.
-- `refusedAnswers` er til stede, eventuelt tom, nøyaktig når forespørselen sendte `"allowPartial": true`. En gjentakelse med samme `Idempotency-Key` returnerer de samme `refusedAnswers`.
+`allowPartial` er utfaset, så la det være. Begge verdiene fungerer fortsatt, og begge krever svar på hvert åpne krav. En forespørsel som mangler ett, returnerer `422 task_submission_incomplete`. Noen identitetsoppgaver for privatpersoner godtar et delsett.
+
+- `"allowPartial": true`: Swipelux lagrer de gyldige svarene og lister de andre i `refusedAnswers`.
+- `"allowPartial": false`: ett avvist svar får hele forespørselen til å feile, og Swipelux lagrer ingenting. Svaret er `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` eller `409 absence_conflicts_with_profile`.
 
 Les oppgaven på nytt før du retter et avvist svar. Et avvist krav er vanligvis fortsatt `action_required`, men en dokumentforespørsel kan allerede være besvart av en fil som er registrert. Send inn rettelsene med ny `taskRevision` og en ny `Idempotency-Key`. Send et betinget svar sammen med svaret som styrer det.
 
