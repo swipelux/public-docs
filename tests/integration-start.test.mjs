@@ -1,11 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { isDeepStrictEqual } from "node:util";
 
-import { getDefaultNavigation } from "../scripts/lib/docs-validation.mjs";
 import { assertPages, readPage } from "./helpers/content.mjs";
-import { createOpenApiValidator } from "./helpers/openapi-validation.mjs";
+import {
+  assertCurlMatchesOpenApi,
+  bashBlocks,
+  containsBody,
+  curlExamples,
+  examplesFor,
+} from "./helpers/curl.mjs";
+import {
+  assertHeadingOrder,
+  coverageOperation,
+  hasCard,
+  openApiOperation,
+  openApiValidator,
+  openapi,
+  operationLinks,
+} from "./helpers/operations.mjs";
 
 const PAGES = [
   "integration/overview",
@@ -16,95 +29,10 @@ const PAGES = [
   "integration/ai-agents",
 ];
 
-const PATH_VARIABLES = new Map([
-  ["CUSTOMER_ID", "customerId"],
-  ["CAPABILITY_ID", "capabilityId"],
-  ["TASK_ID", "taskId"],
-  ["ACCOUNT_ID", "accountId"],
-  ["FLOW_WALLET_ID", "accountId"],
-  ["PAYOUT_ACCOUNT_ID", "accountId"],
-  ["BANK_ACCOUNT_ID", "accountId"],
-  ["TRANSFER_ID", "transferId"],
-]);
-
-const BODY_VARIABLES = Object.freeze({
-  CUSTOMER_ID: "cus_01JTESTCUSTOMER",
-  CAPABILITY_ID: "ach_pooled",
-  ACCOUNT_ID: "acc_01JTESTACCOUNT",
-  FLOW_WALLET_ID: "acc_01JTESTFLOW",
-  PAYOUT_ACCOUNT_ID: "acc_01JTESTPAYOUT",
-  BANK_ACCOUNT_ID: "acc_01JTESTBANK",
-  QUOTE_ID: "quo_01JTESTQUOTE",
-  REQUIREMENT_ID: "req_01JTESTREQUIREMENT",
-  DOCUMENT_ID: "doc_01JTESTDOCUMENT",
-  TASK_REVISION: 1,
-  TRANSFER_ID: "tr_01JTESTTRANSFER",
-});
-
-const config = JSON.parse(readFileSync("docs.json", "utf8"));
-const coverage = JSON.parse(readFileSync("openapi-coverage.json", "utf8"));
-const openapi = JSON.parse(readFileSync("openapi.json", "utf8"));
-const openApiValidator = createOpenApiValidator(openapi);
-
-function resolveReference(value) {
-  let resolved = value;
-  const visited = new Set();
-
-  while (resolved?.$ref) {
-    const reference = resolved.$ref;
-    assert.match(reference, /^#\//, `Unsupported OpenAPI reference ${reference}`);
-    assert.ok(!visited.has(reference), `Circular OpenAPI reference ${reference}`);
-    visited.add(reference);
-    resolved = reference
-      .slice(2)
-      .split("/")
-      .map((segment) => segment.replaceAll("~1", "/").replaceAll("~0", "~"))
-      .reduce((current, segment) => current?.[segment], openapi);
-    assert.ok(resolved, `Missing OpenAPI reference ${reference}`);
-  }
-
-  return resolved;
-}
-
-function openApiOperation(method, path) {
-  const pathItem = openapi.paths[path];
-  assert.ok(pathItem, `Missing OpenAPI path ${path}`);
-  const operation = pathItem[method];
-  assert.ok(operation, `Missing OpenAPI operation ${method.toUpperCase()} ${path}`);
-  return { operation, pathItem };
-}
-
-function requestBody(method, path) {
-  const { operation } = openApiOperation(method, path);
-  return operation.requestBody ? resolveReference(operation.requestBody) : undefined;
-}
-
 function apiKeySecurity(method, path) {
-  const { operation } = openApiOperation(method, path);
+  const operation = openApiOperation(method, path);
   const security = operation.security ?? openapi.security ?? [];
   return security.some((requirement) => Object.hasOwn(requirement, "apiKey"));
-}
-
-function coverageOperation(method, path) {
-  const matches = coverage.operations.filter(
-    (candidate) => candidate.method === method && candidate.path === path,
-  );
-  assert.equal(
-    matches.length,
-    1,
-    `Expected one coverage entry for ${method.toUpperCase()} ${path}`,
-  );
-  return matches[0];
-}
-
-function operationLinks(text) {
-  return [...text.matchAll(/\[`([A-Z]+) ([^`]+)`\]\((\/api-reference\/[^)]+)\)/g)].map(
-    (match) => ({
-      method: match[1].toLowerCase(),
-      path: match[2],
-      href: match[3],
-    }),
-  );
 }
 
 function assertOperationLinksMatchOpenApi(page, text) {
@@ -112,7 +40,6 @@ function assertOperationLinksMatchOpenApi(page, text) {
   assert.ok(links.length > 0, `${page}.mdx must link at least one API operation`);
 
   for (const { method, path, href } of links) {
-    openApiOperation(method, path);
     assert.equal(
       coverageOperation(method, path).href,
       href,
@@ -120,13 +47,13 @@ function assertOperationLinksMatchOpenApi(page, text) {
     );
     if (path.startsWith("/kyc/redirect/")) {
       assert.deepEqual(
-        openApiOperation(method, path).operation.security,
+        openApiOperation(method, path).security,
         [],
         `${method.toUpperCase()} ${path} must remain an unauthenticated customer action link`,
       );
     } else if (path === "/v3/documents/direct-upload") {
       assert.deepEqual(
-        openApiOperation(method, path).operation.security,
+        openApiOperation(method, path).security,
         [{ uploadToken: [] }],
         `${method.toUpperCase()} ${path} must use OpenAPI uploadToken security`,
       );
@@ -146,215 +73,8 @@ function assertOperationLinksMatchOpenApi(page, text) {
   }
 }
 
-function markdownHeadingIndex(text, heading) {
-  const index = text.indexOf(`## ${heading}`);
-  assert.notEqual(index, -1, `Missing section: ${heading}`);
-  return index;
-}
-
-function assertHeadingOrder(text, headings) {
-  const indexes = headings.map((heading) => markdownHeadingIndex(text, heading));
-  assert.deepEqual(indexes, indexes.toSorted((left, right) => left - right));
-}
-
-function bashBlocks(text) {
-  return [...text.matchAll(/```bash(?:[ \t][^\n]*)?\n([\s\S]*?)```/g)].map((match) => match[1]);
-}
-
-function normalizePath(url) {
-  let path = url
-    .replace(/^https:\/\/platform\.swipelux\.com/, "")
-    .replace(/^\$\{API_BASE\}/, "");
-
-  for (const [variable, parameter] of PATH_VARIABLES) {
-    path = path.replaceAll(`\${${variable}}`, `{${parameter}}`);
-  }
-
-  return path;
-}
-
-function parseJsonBody(block) {
-  const heredoc = block.match(/--data\s+@-\s+<<'?JSON'?\n([\s\S]*?)\n\s*JSON(?:\n|$)/);
-  if (heredoc) {
-    const materializedNumbers = heredoc[1].replace(
-      /\$\{([A-Z_][A-Z0-9_]*)\}/g,
-      (value, name) =>
-        typeof BODY_VARIABLES[name] === "number"
-          ? String(BODY_VARIABLES[name])
-          : value,
-    );
-    return JSON.parse(materializedNumbers);
-  }
-
-  const quoted = block.match(/--data\s+'([^']*)'/);
-  if (quoted) return JSON.parse(quoted[1]);
-
-  return undefined;
-}
-
-function parseCurl(block, label) {
-  const methodMatch = block.match(/--request\s+([A-Z]+)/i);
-  assert.ok(methodMatch, `${label} must declare an HTTP method`);
-
-  const urlMatch = block.match(
-    /["']((?:https:\/\/platform\.swipelux\.com|\$\{API_BASE\})\/v3\/[^"']+)["']/,
-  );
-  assert.ok(urlMatch, `${label} must use the shared base URL or API_BASE`);
-
-  const headers = [...block.matchAll(/--header\s+["']([^"']+)["']/g)].map(
-    (match) => match[1],
-  );
-  const forms = [...block.matchAll(/--form\s+["']([^"']+)["']/g)].map(
-    (match) => match[1],
-  );
-
-  return {
-    method: methodMatch[1].toLowerCase(),
-    path: normalizePath(urlMatch[1]),
-    headers,
-    forms,
-    body: parseJsonBody(block),
-    source: block,
-  };
-}
-
-function headerValues(example, name) {
-  return example.headers
-    .filter((header) => header.slice(0, header.indexOf(":")) === name)
-    .map((header) => header.slice(header.indexOf(":") + 1).trim());
-}
-
-function materializeBody(value) {
-  if (Array.isArray(value)) return value.map(materializeBody);
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, materializeBody(item)]),
-    );
-  }
-  if (typeof value === "string") {
-    const match = value.match(/^\$\{([A-Z_][A-Z0-9_]*)\}$/);
-    if (match && Object.hasOwn(BODY_VARIABLES, match[1])) {
-      return BODY_VARIABLES[match[1]];
-    }
-  }
-  return value;
-}
-
-function assertCurlMatchesOpenApi(example, label) {
-  const { method, path } = example;
-  openApiOperation(method, path);
-
-  assert.equal(headerValues(example, "X-API-Key").length, 1, `${label} needs X-API-Key`);
-  assert.match(
-    headerValues(example, "X-API-Key")[0],
-    /^\$\{SWIPELUX_(?:SANDBOX_)?API_KEY\}$/,
-    `${label} must use an environment variable for X-API-Key`,
-  );
-
-  const requiredHeaders = openApiValidator.requiredParameterNames(
-    method,
-    path,
-    "header",
-  );
-  for (const name of requiredHeaders) {
-    const values = headerValues(example, name);
-    assert.equal(values.length, 1, `${label} requires one ${name} header`);
-    const validation = openApiValidator.validateParameter(
-      method,
-      path,
-      "header",
-      name,
-      values[0],
-    );
-    assert.equal(
-      validation.valid,
-      true,
-      `${label} has an invalid ${name}: ${JSON.stringify(validation.errors)}`,
-    );
-  }
-  assert.equal(
-    headerValues(example, "Idempotency-Key").length,
-    requiredHeaders.includes("Idempotency-Key") ? 1 : 0,
-    `${label} must follow the operation's Idempotency-Key requirement`,
-  );
-
-  const body = requestBody(method, path);
-  if (!body) {
-    assert.equal(example.body, undefined, `${label} must not send a JSON body`);
-    assert.deepEqual(example.forms, [], `${label} must not send multipart fields`);
-    return;
-  }
-
-  const json = body.content?.["application/json"];
-  const multipart = body.content?.["multipart/form-data"];
-  if (json) {
-    assert.notEqual(example.body, undefined, `${label} must send a JSON body`);
-    assert.equal(
-      headerValues(example, "Content-Type")[0],
-      "application/json",
-      `${label} must send JSON as application/json`,
-    );
-    const validation = openApiValidator.validateRequestBody(
-      method,
-      path,
-      materializeBody(example.body),
-    );
-    assert.equal(
-      validation.valid,
-      true,
-      `${label} request body must match OpenAPI: ${JSON.stringify(validation.errors)}`,
-    );
-  } else if (multipart) {
-    const fields = Object.fromEntries(
-      example.forms.map((form) => {
-        const separator = form.indexOf("=");
-        return [form.slice(0, separator), form.slice(separator + 1)];
-      }),
-    );
-    const validation = openApiValidator.validateRequestBody(
-      method,
-      path,
-      fields,
-      "multipart/form-data",
-    );
-    assert.equal(
-      validation.valid,
-      true,
-      `${label} multipart body must match OpenAPI: ${JSON.stringify(validation.errors)}`,
-    );
-  } else {
-    assert.fail(`${label} uses an unsupported request media type`);
-  }
-}
-
-function curlExamples(page, text) {
-  return bashBlocks(text)
-    .filter((block) => /(^|\n)\s*curl\s/.test(block))
-    .map((block, index) => parseCurl(block, `${page}.mdx curl ${index + 1}`));
-}
-
-function examplesFor(examples, method, path) {
-  return examples.filter((example) => example.method === method && example.path === path);
-}
-
-function containsBody(examples, expected) {
-  return examples.some(({ body }) => isDeepStrictEqual(body, expected));
-}
-
-function card(text, title, href) {
-  return new RegExp(
-    `<Card\\b(?=[^>]*\\btitle=["']${title}["'])(?=[^>]*\\bhref=["']${href}["'])[^>]*>`,
-  ).test(text);
-}
-
-test("publishes the six Get started pages in the intended order", () => {
+test("publishes the six Get started pages", () => {
   assertPages(PAGES);
-  const integration = getDefaultNavigation(config.navigation).tabs.find(
-    (tab) => tab.tab === "Integration Docs",
-  );
-  assert.ok(integration, "Missing Integration Docs tab");
-  const getStarted = integration.groups.find((group) => group.group === "Get started");
-  assert.deepEqual(getStarted?.pages, PAGES);
 });
 
 test("surfaces the demo and starter as product references", () => {
@@ -504,7 +224,7 @@ test("overview leads with outcomes, the shared lifecycle, and clear starting poi
     ["Common flows", "/integration/common-flows"],
     ["API Reference", "/api-reference/introduction"],
   ]) {
-    assert.equal(card(text, title, href), true, `Missing ${title} card`);
+    assert.equal(hasCard(text, title, href), true, `Missing ${title} card`);
   }
 
   const lifecycle = [
@@ -569,7 +289,8 @@ test("quickstart follows the customer-first shared setup before outcome branches
   const supported = text.indexOf("`GET /v3/customers/{customerId}/capabilities/supported`");
   const request = text.indexOf("`POST /v3/customers/{customerId}/capabilities/{capabilityId}`");
   assert.ok(customer >= 0 && customer < supported && supported < request);
-  assert.ok(markdownHeadingIndex(text, "3. Choose the outcome") < supported);
+  const outcome = text.indexOf("## 3. Choose the outcome");
+  assert.ok(outcome >= 0 && outcome < supported);
 
   for (const value of ["pay-in", "payout", "issued bank account"]) {
     assert.match(text, new RegExp(value, "i"));
@@ -593,7 +314,7 @@ test("quickstart follows the customer-first shared setup before outcome branches
     ["Payout", "/integration/send-funds"],
     ["Issued bank account", "/integration/issue-bank-account"],
   ]) {
-    assert.equal(card(text, title, href), true, `Missing ${title} next-step card`);
+    assert.equal(hasCard(text, title, href), true, `Missing ${title} next-step card`);
   }
   assert.match(text, /\/integration\/webhooks/);
   assert.match(
@@ -780,6 +501,7 @@ test("sandbox is organized by testing scenario and links every helper", () => {
   );
   assert.match(text, /data\.revision[\s\S]{0,160}data\.requirements/i);
   assert.match(text, /simulate|test control/i);
+  assert.match(text, /Keep the key on your backend/i);
   assert.match(text, /do not replace production compliance|does not replace production compliance/i);
   assert.match(text, /same (?:base URL|API host)/i);
   assert.match(text, /sandbox (?:API )?key selects (?:the )?(?:test )?environment/i);

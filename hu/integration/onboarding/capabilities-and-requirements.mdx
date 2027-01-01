@@ -432,7 +432,7 @@ Egy tárolt fájl későbbi lekéréséhez hívja meg a [`GET /v3/customers/{cus
 
 ### API válaszok {#api-answers}
 
-Küldjön el egy teljes válaszcsomagot az aktuális revízióhoz a [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission) művelettel:
+Küldje el a válaszokat az aktuális revízióhoz a [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission) művelettel. Elküldheti őket egyszerre, vagy részletekben, ahogy elkészülnek:
 
 ```bash Submit task answers
 curl --request POST \
@@ -460,14 +460,13 @@ Vegyen minden követelményazonosítót és válaszreprezentációt a legfrisseb
 
 Ha kontextust szeretne adni a Swipelux felülvizsgálójának, például hogy egy dokumentum miért nem egyezik pontosan a kéréssel, adjon hozzá egy legfeljebb 1000 karakteres, opcionális, legfelső szintű `note` mezőt. A Swipelux eltávolítja a kezdő és záró szóközöket, és az üres megjegyzést hiányzónak tekinti. Az a megjegyzés, amely Swipelux-űrlapra mutató hivatkozást tartalmaz, `400` választ ad. A megjegyzést csak a Swipelux felülvizsgálói olvassák. A beküldés vagy a feladat lekérdezése nem adja vissza, és a webhookok sem tartalmazzák.
 
-#### Érvényes válaszok megtartása az `allowPartial` segítségével {#keep-valid-answers-with-allowpartial}
+#### Válaszok mentése részletekben {#keep-valid-answers-with-allowpartial}
 
-Alapértelmezés szerint egyetlen elutasított válasz a teljes kérést meghiúsítja, és a Swipelux semmit sem tárol. A válasz `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` vagy `409 absence_conflicts_with_profile`. Adja hozzá az `"allowPartial": true` értéket, ha azt szeretné, hogy a Swipelux tárolja az érvényes válaszokat, és csak az érvényteleneket utasítsa el:
+Nem kell a teljes feladatot egyszerre megválaszolnia. A Swipelux tárolja a kérés érvényes válaszait, elutasítja az érvényteleneket, és nyitva hagyja a megválaszolatlan követelményeket. Ebben a példában a két válasz egyike ismeretlen dokumentumra hivatkozik:
 
-```json Partial submission request
+```json Submission with one invalid answer
 {
   "taskRevision": 3,
-  "allowPartial": true,
   "answers": [
     { "requirementId": "req_a", "answer": { "type": "text", "value": "Salary" } },
     { "requirementId": "req_b", "answer": { "type": "document", "documentIds": ["doc_unknown"] } }
@@ -475,11 +474,12 @@ Alapértelmezés szerint egyetlen elutasított válasz a teljes kérést meghiú
 }
 ```
 
-A Swipelux `201` választ ad a `data` mezőben a tárolt beküldéssel, amely csak a megtartott válaszokat tartalmazza, a többit pedig a `refusedAnswers` mezőben sorolja fel:
+A Swipelux `201` választ ad. A `data` a tárolt válaszokat tartalmazza, a `refusedAnswers` a többit sorolja fel, a `task` pedig azt mutatja, mi van még nyitva:
 
-```json Partial submission response
+```json Submission response
 {
   "data": { "id": "sub_000000000000000001", "outcome": "in_review", "answers": [{ "requirementId": "req_a" }] },
+  "task": { "id": "tsk_000000000000000001", "revision": 4, "status": "action_required", "remainingRequirementIds": ["req_b"] },
   "refusedAnswers": [
     {
       "requirementId": "req_b",
@@ -490,6 +490,10 @@ A Swipelux `201` választ ad a `data` mezőben a tárolt beküldéssel, amely cs
   ]
 }
 ```
+
+A `201` azt jelenti, hogy az érvényes válaszok tárolva vannak, nem azt, hogy a feladat elkészült. Ellenőrizze a `task.status` értékét, mielőtt azt mondja az ügyfélnek, hogy végzett, akkor is, ha a `task.remainingRequirementIds` üres. A feladat magától továbblép, amikor már nincs mit megválaszolni.
+
+A következő részletet úgy küldje, hogy a `taskRevision` a `task.revision` értéke legyen, új `Idempotency-Key` értékkel. Időtúllépés után próbálja újra ugyanazzal a kulccsal és törzzsel: az ismétlés az eredeti választ adja vissza.
 
 Minden elutasított válasz az alábbi kódok egyikét kapja:
 
@@ -503,12 +507,12 @@ Minden elutasított válasz az alábbi kódok egyikét kapja:
 
 További kódok is megjelenhetnek. Az ismeretlen kódot kezelje `invalid` értékként. A `message` soha nem ismétli meg a beküldött értéket.
 
-Az `allowPartial` nem lazítja a többi szabályt:
+Ha egyetlen válasz sem tárolható, a Swipelux `400 validation_error` választ ad, semmit sem tárol, és minden elutasított választ felsorol az `errors[]` mezőben, az okot pedig az `errors[].code` tartalmazza. Az a törzs, amely már magának a kérés sémájának sem felel meg, például ismeretlen mező vagy hibás típus miatt, szintén `400 validation_error` választ ad.
 
-- A kérésnek továbbra is meg kell válaszolnia minden olyan követelményt, amelyet a mező nélkül is meg kellene válaszolnia. A megválaszolatlan nyitott követelmények továbbra is `422 task_submission_incomplete` választ adnak.
-- Az a törzs, amely már magának a kérés sémájának sem felel meg, például ismeretlen mező vagy hibás típus miatt, továbbra is `400 validation_error` választ ad.
-- Ha egyetlen válasz sem tartható meg, a Swipelux `400 validation_error` választ ad, semmit sem tárol, és minden elutasított választ felsorol az `errors[]` mezőben.
-- A `refusedAnswers` pontosan akkor szerepel, akár üresen is, ha a kérés `"allowPartial": true` értéket küldött. Ugyanazzal az `Idempotency-Key` értékkel megismételt kérés ugyanazokat a `refusedAnswers` elemeket adja vissza.
+Az `allowPartial` elavult, ezért hagyja el. Mindkét érték továbbra is működik, és mindkettő választ vár minden nyitott követelményre. Ha egy kimarad, a válasz `422 task_submission_incomplete`. Egyes magánszemélyekre vonatkozó személyazonossági feladatok egy részhalmazt is elfogadnak.
+
+- `"allowPartial": true`: a Swipelux tárolja az érvényes válaszokat, a többit pedig a `refusedAnswers` mezőben sorolja fel.
+- `"allowPartial": false`: egyetlen elutasított válasz a teljes kérést meghiúsítja, és a Swipelux semmit sem tárol. A válasz `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` vagy `409 absence_conflicts_with_profile`.
 
 Mielőtt kijavít egy elutasított választ, olvassa be újra a feladatot. Egy elutasított követelmény általában továbbra is `action_required`, de egy dokumentumkérést már megválaszolhat egy nyilvántartott fájl. A javításokat az új `taskRevision` értékkel és új `Idempotency-Key` értékkel küldje be. A feltételes választ az azt vezérlő válasszal együtt küldje el.
 

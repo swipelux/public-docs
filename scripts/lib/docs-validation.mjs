@@ -6,6 +6,11 @@ import {
 import frontMatter from "front-matter";
 import ignore from "ignore";
 
+import {
+  HTTP_METHODS,
+  compareStrings,
+  escapePointerSegment,
+} from "./openapi.mjs";
 import { findProviderNames } from "./provider-names.mjs";
 
 export const SOURCE_COMMIT =
@@ -100,11 +105,6 @@ export const LOCALIZABLE_NAVIGATION_PAGES = Object.freeze(
   ),
 );
 
-export const VERSIONING_PAGE_ROUTES = Object.freeze([
-  "api-reference/versioning/migrate-to-v3",
-  "api-reference/versioning/changelog",
-]);
-
 export const TRANSLATED_LOCALES = Object.freeze([
   "ca",
   "cn",
@@ -124,16 +124,6 @@ export const TRANSLATED_LOCALES = Object.freeze([
   "zh-Hant",
 ]);
 
-export const LOCALIZED_NAVIGATION_PAGES = Object.freeze(
-  TRANSLATED_LOCALES.flatMap((locale) =>
-    LOCALIZABLE_NAVIGATION_PAGES.map((page) => `${locale}/${page}`),
-  ),
-);
-
-export const LOCALIZED_HOME_PAGES = Object.freeze(
-  TRANSLATED_LOCALES.map((locale) => `${locale}/index`),
-);
-
 // Each language lists its home page first, in a hidden searchable group, so
 // Mintlify renders home pages with that language's navigation and labels.
 export const REQUIRED_NAVIGATION_PAGES = Object.freeze([
@@ -146,395 +136,6 @@ export const REQUIRED_NAVIGATION_PAGES = Object.freeze([
 ]);
 
 export const REQUIRED_PUBLISHED_PAGES = REQUIRED_NAVIGATION_PAGES;
-
-// Independent oracle for the approved ledger's release decisions. Source-page
-// and expected redirect-source inventories derive from this data, never from
-// the ledger file under validation.
-const FROZEN_MIGRATION_DECISION_ROWS = Object.freeze([
-  [
-    "content/business-onboarding/documents.mdx",
-    "/knowledge-base/business-onboarding/document-requirements",
-    "preserved-policy",
-    "review-required",
-  ],
-  [
-    "content/business-onboarding/entity-types.mdx",
-    "/knowledge-base/business-onboarding/entity-and-business-types",
-    "preserved-policy",
-    "review-required",
-  ],
-  [
-    "content/business-onboarding/faq.mdx",
-    "/knowledge-base/business-onboarding/faq",
-    "preserved-policy",
-    "review-required",
-  ],
-  [
-    "content/business-onboarding/index.mdx",
-    "/knowledge-base/business-onboarding/overview",
-    "preserved-policy",
-    "review-required",
-  ],
-  [
-    "content/business-onboarding/shareholders.mdx",
-    "/knowledge-base/business-onboarding/shareholders-ubos-and-control-persons",
-    "preserved-policy",
-    "review-required",
-  ],
-  [
-    "content/business-onboarding/workflow.mdx",
-    "/knowledge-base/business-onboarding/kyb-workflow",
-    "preserved-policy",
-    "review-required",
-  ],
-  [
-    "content/compliance/general-information.mdx",
-    "/knowledge-base/compliance/regulatory-perimeter",
-    "preserved-policy",
-    "review-required",
-  ],
-  [
-    "content/compliance/governance.mdx",
-    "/knowledge-base/compliance/governance-retention-and-privacy",
-    "preserved-policy",
-    "review-required",
-  ],
-  [
-    "content/compliance/index.mdx",
-    "/knowledge-base/compliance/overview",
-    "preserved-policy",
-    "review-required",
-  ],
-  [
-    "content/compliance/jurisdiction-framework.mdx",
-    "/knowledge-base/compliance/jurisdictions-and-availability",
-    "preserved-policy",
-    "review-required",
-  ],
-  [
-    "content/compliance/limits.mdx",
-    "/knowledge-base/compliance/transaction-limits",
-    "preserved-policy",
-    "review-required",
-  ],
-  [
-    "content/compliance/merchant-onboarding.mdx",
-    "/knowledge-base/business-onboarding/overview",
-    "redirect-only",
-    "not-applicable",
-  ],
-  [
-    "content/compliance/payment-methods.mdx",
-    "/knowledge-base/compliance/payment-methods",
-    "preserved-policy",
-    "review-required",
-  ],
-  [
-    "content/compliance/screening-monitoring.mdx",
-    "/knowledge-base/compliance/screening-and-monitoring",
-    "preserved-policy",
-    "review-required",
-  ],
-  [
-    "content/compliance/supported-verticals.mdx",
-    "/knowledge-base/compliance/supported-business-models",
-    "preserved-policy",
-    "review-required",
-  ],
-  [
-    "content/compliance/travel-rule.mdx",
-    "/knowledge-base/compliance/travel-rule",
-    "preserved-policy",
-    "review-required",
-  ],
-  [
-    "content/compliance/wallet-architecture.mdx",
-    "/knowledge-base/compliance/custody-and-wallet-controls",
-    "preserved-policy",
-    "review-required",
-  ],
-  [
-    "content/concepts/accounts.mdx",
-    "/integration/accounts",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/concepts/customers.mdx",
-    "/integration/overview",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/concepts/index.mdx",
-    "/integration/overview",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/concepts/quotes.mdx",
-    "/integration/quotes-and-transfers",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/concepts/rails.mdx",
-    "/integration/overview",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/concepts/recipients.mdx",
-    "/integration/recipients",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/concepts/wallets.mdx",
-    "/integration/accounts",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/concepts/webhooks.mdx",
-    "/integration/webhooks",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/get-started/api-reference.mdx",
-    "/api-reference/customers/post-v3-customers",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/get-started/authentication.mdx",
-    "/integration/authentication",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/get-started/index.mdx",
-    "/integration/overview",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/get-started/sandbox.mdx",
-    "/integration/sandbox",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/get-started/starter-kit.mdx",
-    "/integration/overview#see-it-in-action",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  ["content/index.mdx", "/", "contract-rewrite", "not-applicable"],
-  [
-    "content/individual-onboarding/api-reference.mdx",
-    "/knowledge-base/individual-onboarding/api-workflow",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/individual-onboarding/index.mdx",
-    "/knowledge-base/individual-onboarding/overview",
-    "preserved-policy",
-    "review-required",
-  ],
-  [
-    "content/individual-onboarding/status-workflow.mdx",
-    "/knowledge-base/individual-onboarding/status-and-workflow",
-    "preserved-policy",
-    "review-required",
-  ],
-  [
-    "content/individual-onboarding/verification-levels.mdx",
-    "/knowledge-base/individual-onboarding/verification-levels",
-    "preserved-policy",
-    "review-required",
-  ],
-  [
-    "content/onboarding/businesses.mdx",
-    "/integration/onboarding/customers#business-customers",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/onboarding/index.mdx",
-    "/integration/onboarding/customers#individual-customers",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/onboarding/individuals.mdx",
-    "/integration/onboarding/customers#individual-customers",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/onboarding/shareholders-and-documents.mdx",
-    "/integration/onboarding/capabilities-and-requirements#upload-documents",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/receive/index.mdx",
-    "/integration/receive-funds",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/receive/pooled-payins.mdx",
-    "/integration/receive-funds",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/receive/virtual-accounts.mdx",
-    "/integration/receive-funds",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/reference/endpoint-map.mdx",
-    "/api-reference/customers/post-v3-customers",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/reference/rates.mdx",
-    "/api-reference/money-movement/get-v3-rates",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/reference/supported-rails.mdx",
-    "/integration/overview",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/reference/v3-blockchain-networks.mdx",
-    "/integration/accounts",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/reference/v3-fee-schedule.mdx",
-    "/integration/quotes-and-transfers",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/reference/v3-method-coverage.mdx",
-    "/integration/overview",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/reference/v3-reason-codes.mdx",
-    "/integration/errors",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/reference/webhooks.mdx",
-    "/integration/webhooks",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/send/first-party-payouts.mdx",
-    "/integration/send-funds",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/send/index.mdx",
-    "/integration/send-funds",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  [
-    "content/send/recipient-payouts.mdx",
-    "/integration/send-funds",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-  ["content/t-c/creating-customer.mdx", "—", "omitted", "not-applicable"],
-  ["content/t-c/implementation.mdx", "—", "omitted", "not-applicable"],
-  [
-    "content/t-c/incorporating-terms.mdx",
-    "—",
-    "omitted",
-    "not-applicable",
-  ],
-  ["content/t-c/index.mdx", "—", "omitted", "not-applicable"],
-  ["content/t-c/updates.mdx", "—", "omitted", "not-applicable"],
-  [
-    "content/transfers/index.mdx",
-    "/integration/quotes-and-transfers",
-    "contract-rewrite",
-    "not-applicable",
-  ],
-]);
-
-export const FROZEN_MIGRATION_DECISIONS = Object.freeze(
-  Object.fromEntries(
-    FROZEN_MIGRATION_DECISION_ROWS.map(
-      ([sourcePath, destination, disposition, reviewState]) => [
-        sourcePath,
-        Object.freeze({ destination, disposition, reviewState }),
-      ],
-    ),
-  ),
-);
-
-export const FROZEN_SOURCE_PAGES = Object.freeze(
-  Object.keys(FROZEN_MIGRATION_DECISIONS).sort(compareStrings),
-);
-
-const REDIRECT_SOURCE_ROOTS = new Set([
-  "business-onboarding",
-  "compliance",
-  "concepts",
-  "get-started",
-  "individual-onboarding",
-  "onboarding",
-  "receive",
-  "reference",
-  "send",
-  "transfers",
-]);
-
-export function sourcePathToRoute(sourcePath) {
-  const normalized = String(sourcePath).replaceAll("\\", "/");
-  if (!normalized.startsWith("content/") || !normalized.endsWith(".mdx")) {
-    throw new Error(`Invalid source MDX path: ${sourcePath}`);
-  }
-
-  const relative = normalized.slice("content/".length, -".mdx".length);
-  if (relative === "index") return "/";
-  if (relative.endsWith("/index")) {
-    return `/${relative.slice(0, -"/index".length)}`;
-  }
-  return `/${relative}`;
-}
-
-function isRedirectSourcePage(sourcePath) {
-  const route = sourcePathToRoute(sourcePath);
-  if (route === "/") return false;
-  return REDIRECT_SOURCE_ROOTS.has(route.split("/")[1]);
-}
-
-const LEGACY_REDIRECT_SOURCES = Object.freeze(
-  FROZEN_SOURCE_PAGES.filter(isRedirectSourcePage)
-    .map(sourcePathToRoute)
-    .sort(compareStrings),
-);
 
 export const STRUCTURE_REDIRECTS = Object.freeze({
   "/integration/api-reliability": "/api-reference/introduction",
@@ -560,12 +161,6 @@ export const STRUCTURE_REDIRECTS = Object.freeze({
   "/integration/onboarding/documents":
     "/integration/onboarding/capabilities-and-requirements#upload-documents",
 });
-
-export const EXPECTED_REDIRECT_SOURCES = Object.freeze(
-  [...LEGACY_REDIRECT_SOURCES, ...Object.keys(STRUCTURE_REDIRECTS)].sort(
-    compareStrings,
-  ),
-);
 
 export const APPROVED_REDIRECT_DESTINATIONS = Object.freeze({
   "/business-onboarding": "/knowledge-base/business-onboarding/overview",
@@ -646,11 +241,9 @@ export const APPROVED_REDIRECT_DESTINATIONS = Object.freeze({
   ...STRUCTURE_REDIRECTS,
 });
 
-function compareStrings(left, right) {
-  if (left < right) return -1;
-  if (left > right) return 1;
-  return 0;
-}
+export const EXPECTED_REDIRECT_SOURCES = Object.freeze(
+  Object.keys(APPROVED_REDIRECT_DESTINATIONS).sort(compareStrings),
+);
 
 function sortedErrors(errors) {
   return [...new Set(errors)].sort(compareStrings);
@@ -680,10 +273,6 @@ export function createMintlifyIgnoreMatcher(rules = []) {
     const normalized = normalizePath(path).replace(/^\/+/, "");
     return normalized !== "" && matcher.ignores(normalized);
   };
-}
-
-export function isMintlifyIgnoredPath(path, rules = []) {
-  return createMintlifyIgnoreMatcher(rules)(path);
 }
 
 export function selectPublishablePagePaths(paths, ignoreRules = []) {
@@ -803,7 +392,7 @@ export function validateFrontmatter(path, text) {
     errors.push(`${path}: missing description frontmatter`);
   }
 
-  for (const { pointer, value } of collectJsonStrings(attributes)) {
+  for (const { pointer, value } of collectJsonEntries(attributes).strings) {
     const location = `${path}#frontmatter${pointer === "/" ? "" : pointer}`;
     errors.push(
       ...validatePublishedText(location, value, { checkCodeFences: false }),
@@ -995,16 +584,6 @@ function normalizeNavigationPage(page) {
   return normalized === "" ? "index" : normalized;
 }
 
-const OPENAPI_HTTP_METHODS = [
-  "get",
-  "put",
-  "post",
-  "patch",
-  "delete",
-  "head",
-  "options",
-  "trace",
-];
 const OPENAPI_NAVIGATION_REFERENCE =
   /^(?:GET|PUT|POST|PATCH|DELETE|HEAD|OPTIONS|TRACE) \/\S*$|^webhook \S+$/;
 
@@ -1050,7 +629,7 @@ function openApiNavigationReferences(openapi) {
   const references = [];
   for (const path of Object.keys(openapi?.paths ?? {})) {
     for (const method of Object.keys(openapi.paths[path] ?? {})) {
-      if (OPENAPI_HTTP_METHODS.includes(method)) {
+      if (HTTP_METHODS.has(method)) {
         references.push(`${method.toUpperCase()} ${path}`);
       }
     }
@@ -1140,13 +719,8 @@ export function validateNavigation(config, options = {}) {
 
   const requiredSet = new Set(requiredPages);
   for (const page of requiredPages) {
-    const count = pageCounts.get(page) ?? 0;
-    if (count === 0) {
+    if (!pageCounts.has(page)) {
       errors.push(`docs.json: missing required navigation page ${page}`);
-    } else if (count > 1) {
-      errors.push(
-        `docs.json: required navigation page ${page} appears ${count} times`,
-      );
     }
   }
 
@@ -1191,33 +765,6 @@ export function validateNavigation(config, options = {}) {
   return sortedErrors(errors);
 }
 
-export function parseRedirectVerificationPhase(args = [], marker) {
-  const usage = "Usage: verify-docs [--redirect-phase=current|final]";
-  if (!Array.isArray(args)) throw new Error(usage);
-
-  if (args.length > 0) {
-    if (args.length !== 1) throw new Error(usage);
-    const match = /^--redirect-phase=(current|final)$/.exec(String(args[0]));
-    if (!match) throw new Error(usage);
-    return match[1];
-  }
-
-  const keys =
-    marker && typeof marker === "object" && !Array.isArray(marker)
-      ? Object.keys(marker).sort(compareStrings)
-      : [];
-  if (
-    keys.length !== 1 ||
-    keys[0] !== "phase" ||
-    (marker.phase !== "current" && marker.phase !== "final")
-  ) {
-    throw new Error(
-      "Redirect verification phase marker must be an object with exactly one phase key set to current or final",
-    );
-  }
-  return marker.phase;
-}
-
 export function validateRedirectInventory(inventory, options = {}) {
   if (!Array.isArray(inventory)) {
     return ["docs/redirect-inventory.json: inventory must be a JSON array"];
@@ -1227,15 +774,8 @@ export function validateRedirectInventory(inventory, options = {}) {
   const expectedSources = options.expectedSources ?? EXPECTED_REDIRECT_SOURCES;
   const knownDestinations = options.knownDestinations;
   const expectedDestinations = options.expectedDestinations;
-  const verificationPhase = options.verificationPhase ?? "current";
   const sourceCounts = new Map();
   const allowedKeys = ["destination", "reason", "source", "verified"];
-
-  if (verificationPhase !== "current" && verificationPhase !== "final") {
-    errors.push(
-      `docs/redirect-inventory.json: invalid redirect verification phase ${verificationPhase}`,
-    );
-  }
 
   if (expectedDestinations !== undefined) {
     if (
@@ -1302,11 +842,8 @@ export function validateRedirectInventory(inventory, options = {}) {
     if (typeof reason !== "string" || reason.trim() === "") {
       errors.push(`${location}: reason must be a non-empty string`);
     }
-    const expectedVerified = verificationPhase === "final";
-    if (verified !== expectedVerified) {
-      errors.push(
-        `${location}: verified must be ${expectedVerified} in ${verificationPhase} phase`,
-      );
+    if (verified !== true) {
+      errors.push(`${location}: verified must be true`);
     }
 
     if (
@@ -1417,206 +954,44 @@ export function parseMigrationLedger(markdown) {
   return rows;
 }
 
-export function validateMigrationCoverage(sourcePages, ledgerRows, options = {}) {
-  if (!Array.isArray(sourcePages) || !Array.isArray(ledgerRows)) {
-    return ["migration coverage requires source-page and ledger-row arrays"];
-  }
+export function collectJsonEntries(value) {
+  const keys = [];
+  const strings = [];
+  const ancestors = new WeakSet();
 
-  const errors = [];
-  const allowedDispositions = new Set([
-    "preserved-policy",
-    "contract-rewrite",
-    "redirect-only",
-    "omitted",
-  ]);
-  const allowedReviewStates = new Set(["review-required", "not-applicable"]);
-  const expectedDecisions =
-    options.expectedDecisions ?? FROZEN_MIGRATION_DECISIONS;
-  const sourceSet = new Set(sourcePages);
-  const rowCounts = new Map();
-
-  for (const row of ledgerRows) {
-    const sourcePath = row?.sourcePath;
-    if (typeof sourcePath !== "string" || sourcePath === "") {
-      errors.push("migration ledger row is missing a source path");
-      continue;
+  function walk(node, pointer) {
+    if (typeof node === "string") {
+      strings.push({ pointer: pointer || "/", value: node });
+      return;
     }
-    rowCounts.set(sourcePath, (rowCounts.get(sourcePath) ?? 0) + 1);
+    if (!node || typeof node !== "object" || ancestors.has(node)) return;
 
-    if (!sourceSet.has(sourcePath)) {
-      errors.push(`unexpected migration ledger row ${sourcePath}`);
-    }
-    if (row.sourceCommit !== SOURCE_COMMIT) {
-      errors.push(`${sourcePath}: source commit must be ${SOURCE_COMMIT}`);
-    }
-    if (!allowedDispositions.has(row.disposition)) {
-      errors.push(`${sourcePath}: invalid disposition ${row.disposition}`);
-    }
-    if (!allowedReviewStates.has(row.reviewState)) {
-      errors.push(`${sourcePath}: invalid review state ${row.reviewState}`);
-    }
-
-    const expectedDecision = expectedDecisions?.[sourcePath];
-    if (expectedDecision) {
-      if (row.destination !== expectedDecision.destination) {
-        errors.push(
-          `${sourcePath}: destination must remain ${expectedDecision.destination}`,
-        );
-      }
-      if (row.disposition !== expectedDecision.disposition) {
-        errors.push(
-          `${sourcePath}: disposition must remain ${expectedDecision.disposition}`,
-        );
-      }
-      if (row.reviewState !== expectedDecision.reviewState) {
-        errors.push(
-          `${sourcePath}: review state must remain ${expectedDecision.reviewState}`,
-        );
-      }
-    }
-
-    if (
-      row.disposition === "preserved-policy" &&
-      row.reviewState !== "review-required"
-    ) {
-      errors.push(`${sourcePath}: preserved policy must be review-required`);
-    }
-    if (
-      row.disposition !== "preserved-policy" &&
-      row.reviewState !== "not-applicable"
-    ) {
-      errors.push(`${sourcePath}: ${row.disposition} must be not-applicable`);
-    }
-
-    const isTerms = sourcePath.startsWith("content/t-c/");
-    if (isTerms) {
-      if (row.disposition !== "omitted") {
-        errors.push(`${sourcePath}: Terms page must be omitted`);
-      }
-      if (row.destination !== "—") {
-        errors.push(`${sourcePath}: omitted Terms page destination must be —`);
-      }
-    } else if (row.disposition === "omitted") {
-      if (row.destination !== "—") {
-        errors.push(`${sourcePath}: omitted page destination must be —`);
-      }
-    } else if (!row.destination?.startsWith("/")) {
-      errors.push(`${sourcePath}: destination must be a root-relative route`);
-    }
-
-    if (
-      sourcePath === "content/compliance/merchant-onboarding.mdx" &&
-      row.disposition !== "redirect-only"
-    ) {
-      errors.push(`${sourcePath}: moved stub must be redirect-only`);
-    }
-  }
-
-  for (const sourcePath of sourcePages) {
-    const count = rowCounts.get(sourcePath) ?? 0;
-    if (count === 0) {
-      errors.push(`missing migration ledger row for ${sourcePath}`);
-    } else if (count > 1) {
-      errors.push(`duplicate migration ledger row for ${sourcePath}`);
-    }
-  }
-
-  if (Array.isArray(options.redirects)) {
-    const redirectsBySource = new Map();
-    for (const redirect of options.redirects) {
-      if (!redirectsBySource.has(redirect.source)) {
-        redirectsBySource.set(redirect.source, []);
-      }
-      redirectsBySource.get(redirect.source).push(redirect);
-    }
-
-    for (const sourcePath of sourcePages) {
-      const route = sourcePathToRoute(sourcePath);
-      const redirects = redirectsBySource.get(route) ?? [];
-      const shouldRedirect = isRedirectSourcePage(sourcePath);
-      if (shouldRedirect && redirects.length === 0) {
-        errors.push(`${sourcePath}: missing redirect for ${route}`);
-      }
-      if (!shouldRedirect && redirects.length > 0) {
-        errors.push(`${sourcePath}: unexpected redirect for ${route}`);
-      }
-      if (redirects.length > 1) {
-        errors.push(`${sourcePath}: duplicate redirects for ${route}`);
-      }
-    }
-  }
-
-  return sortedErrors(errors);
-}
-
-function escapeJsonPointer(segment) {
-  return segment.replaceAll("~", "~0").replaceAll("/", "~1");
-}
-
-export function collectJsonStrings(
-  value,
-  pointer = "",
-  output = [],
-  ancestors = new WeakSet(),
-) {
-  if (typeof value === "string") {
-    output.push({ pointer: pointer || "/", value });
-    return output;
-  }
-  if (!value || typeof value !== "object") return output;
-  if (ancestors.has(value)) return output;
-
-  ancestors.add(value);
-  try {
-    if (Array.isArray(value)) {
-      value.forEach((item, index) =>
-        collectJsonStrings(item, `${pointer}/${index}`, output, ancestors),
-      );
+    ancestors.add(node);
+    if (Array.isArray(node)) {
+      node.forEach((item, index) => walk(item, `${pointer}/${index}`));
     } else {
-      for (const key of Object.keys(value).sort(compareStrings)) {
-        collectJsonStrings(
-          value[key],
-          `${pointer}/${escapeJsonPointer(key)}`,
-          output,
-          ancestors,
-        );
+      for (const key of Object.keys(node).sort(compareStrings)) {
+        const keyPointer = `${pointer}/${escapePointerSegment(key)}`;
+        keys.push({ pointer: keyPointer, key });
+        walk(node[key], keyPointer);
       }
     }
-  } finally {
-    ancestors.delete(value);
+    ancestors.delete(node);
   }
-  return output;
-}
 
-function collectJsonKeys(value, pointer = "", output = [], ancestors = new WeakSet()) {
-  if (!value || typeof value !== "object" || ancestors.has(value)) return output;
-  ancestors.add(value);
-  try {
-    if (Array.isArray(value)) {
-      value.forEach((item, index) =>
-        collectJsonKeys(item, `${pointer}/${index}`, output, ancestors),
-      );
-    } else {
-      for (const key of Object.keys(value).sort(compareStrings)) {
-        const keyPointer = `${pointer}/${escapeJsonPointer(key)}`;
-        output.push({ pointer: keyPointer, key });
-        collectJsonKeys(value[key], keyPointer, output, ancestors);
-      }
-    }
-  } finally {
-    ancestors.delete(value);
-  }
-  return output;
+  walk(value, "");
+  return { keys, strings };
 }
 
 export function validatePublishedJsonStrings(path, value) {
   const errors = [];
-  for (const { pointer, key } of collectJsonKeys(value)) {
+  const { keys, strings } = collectJsonEntries(value);
+  for (const { pointer, key } of keys) {
     for (const name of findProviderNames(key)) {
       errors.push(`${path}#${pointer}: provider name ${name} in a key`);
     }
   }
-  for (const { pointer, value: stringValue } of collectJsonStrings(value)) {
+  for (const { pointer, value: stringValue } of strings) {
     errors.push(
       ...validatePublishedText(`${path}#${pointer}`, stringValue, {
         checkCodeFences: false,

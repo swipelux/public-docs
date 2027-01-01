@@ -432,7 +432,7 @@ Per recuperare in seguito un file memorizzato, chiama [`GET /v3/customers/{custo
 
 ### Risposte via API {#api-answers}
 
-Invia un set completo di risposte per la revisione corrente con [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission):
+Invia le risposte per la revisione corrente con [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission). Puoi inviarle tutte insieme o a gruppi, man mano che sono pronte:
 
 ```bash Submit task answers
 curl --request POST \
@@ -460,14 +460,13 @@ Prendi ogni ID requisito e tipo di risposta dall'ultimo task. Se l'API segnala c
 
 Per dare contesto al revisore di Swipelux, ad esempio perché un documento non corrisponde esattamente alla richiesta, aggiungi un `note` opzionale di primo livello di massimo 1000 caratteri. Swipelux rimuove gli spazi iniziali e finali e tratta una nota vuota come assente. Una nota che contiene un link a un modulo Swipelux restituisce `400`. Solo i revisori di Swipelux leggono la nota. Le letture della submission o del task non la restituiscono e i webhook non la includono.
 
-#### Mantieni le risposte valide con `allowPartial` {#keep-valid-answers-with-allowpartial}
+#### Salva le risposte a gruppi {#keep-valid-answers-with-allowpartial}
 
-Per impostazione predefinita, una risposta rifiutata fa fallire l'intera richiesta e Swipelux non salva nulla. La risposta è `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` o `409 absence_conflicts_with_profile`. Aggiungi `"allowPartial": true` quando vuoi che Swipelux salvi le risposte valide e rifiuti solo quelle non valide:
+Non devi rispondere all'intero task in una volta sola. Swipelux salva le risposte valide di una richiesta, rifiuta quelle non valide e lascia aperti i requisiti senza risposta. In questo esempio, una delle due risposte fa riferimento a un documento sconosciuto:
 
-```json Partial submission request
+```json Submission with one invalid answer
 {
   "taskRevision": 3,
-  "allowPartial": true,
   "answers": [
     { "requirementId": "req_a", "answer": { "type": "text", "value": "Salary" } },
     { "requirementId": "req_b", "answer": { "type": "document", "documentIds": ["doc_unknown"] } }
@@ -475,11 +474,12 @@ Per impostazione predefinita, una risposta rifiutata fa fallire l'intera richies
 }
 ```
 
-Swipelux restituisce `201` con la submission salvata in `data`, che contiene solo le risposte mantenute, ed elenca le altre in `refusedAnswers`:
+Swipelux restituisce `201`. `data` contiene le risposte salvate, `refusedAnswers` elenca le altre e `task` mostra cosa è ancora aperto:
 
-```json Partial submission response
+```json Submission response
 {
   "data": { "id": "sub_000000000000000001", "outcome": "in_review", "answers": [{ "requirementId": "req_a" }] },
+  "task": { "id": "tsk_000000000000000001", "revision": 4, "status": "action_required", "remainingRequirementIds": ["req_b"] },
   "refusedAnswers": [
     {
       "requirementId": "req_b",
@@ -490,6 +490,10 @@ Swipelux restituisce `201` con la submission salvata in `data`, che contiene sol
   ]
 }
 ```
+
+Un `201` significa che le risposte valide sono salvate, non che il task è concluso. Controlla `task.status` prima di dire a un cliente che ha finito, anche quando `task.remainingRequirementIds` è vuoto. Il task prosegue da solo quando non resta nulla a cui rispondere.
+
+Invia il gruppo successivo con `task.revision` come `taskRevision` e un nuovo `Idempotency-Key`. Dopo un timeout, riprova con la stessa chiave e lo stesso body: la ripetizione restituisce la risposta originale.
 
 Ogni risposta rifiutata ha uno di questi codici:
 
@@ -503,12 +507,12 @@ Ogni risposta rifiutata ha uno di questi codici:
 
 Possono essere aggiunti altri codici. Tratta un codice sconosciuto come `invalid`. `message` non ripete mai il valore inviato.
 
-`allowPartial` non allenta le altre regole:
+Quando nessuna risposta può essere salvata, Swipelux restituisce `400 validation_error`, non salva nulla ed elenca ogni risposta rifiutata in `errors[]`, con il motivo in `errors[].code`. Anche un body che non rispetta lo schema stesso della richiesta, ad esempio per un campo sconosciuto o un tipo errato, restituisce `400 validation_error`.
 
-- La richiesta deve comunque rispondere a ogni requisito a cui dovrebbe rispondere senza il campo. I requisiti aperti senza risposta restituiscono comunque `422 task_submission_incomplete`.
-- Un body che non rispetta lo schema stesso della richiesta, ad esempio per un campo sconosciuto o un tipo errato, restituisce comunque `400 validation_error`.
-- Quando nessuna risposta può essere mantenuta, Swipelux restituisce `400 validation_error`, non salva nulla ed elenca ogni risposta rifiutata in `errors[]`.
-- `refusedAnswers` è presente, eventualmente vuoto, esattamente quando la richiesta ha inviato `"allowPartial": true`. Una ripetizione con lo stesso `Idempotency-Key` restituisce gli stessi `refusedAnswers`.
+`allowPartial` è deprecato, quindi non inviarlo. Entrambi i valori funzionano ancora ed entrambi richiedono una risposta a ogni requisito aperto. Una richiesta che ne omette uno restituisce `422 task_submission_incomplete`. Alcuni task di identità per persone fisiche accettano un sottoinsieme.
+
+- `"allowPartial": true`: Swipelux salva le risposte valide ed elenca le altre in `refusedAnswers`.
+- `"allowPartial": false`: una risposta rifiutata fa fallire l'intera richiesta e Swipelux non salva nulla. La risposta è `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` o `409 absence_conflicts_with_profile`.
 
 Prima di correggere una risposta rifiutata, rileggi il task. Un requisito rifiutato di solito è ancora `action_required`, ma una richiesta di documento può già avere risposta da un file registrato. Invia le correzioni con il nuovo `taskRevision` e un nuovo `Idempotency-Key`. Invia una risposta condizionale insieme alla risposta che la controlla.
 

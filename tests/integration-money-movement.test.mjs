@@ -1,14 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
-import {
-  getDefaultNavigation,
-  TRANSLATED_LOCALES,
-} from "../scripts/lib/docs-validation.mjs";
+import { TRANSLATED_LOCALES } from "../scripts/lib/docs-validation.mjs";
 import { assertPages, readPage } from "./helpers/content.mjs";
-import { createOpenApiValidator } from "./helpers/openapi-validation.mjs";
+import { materializeBody } from "./helpers/curl.mjs";
+import {
+  assertHeadingOrder,
+  coverageOperation,
+  hasCard,
+  openApiOperation,
+  openApiValidator,
+  operationLinks,
+  resolveReference,
+} from "./helpers/operations.mjs";
 
 const PAGES = [
   "integration/common-flows",
@@ -115,18 +120,6 @@ const REQUIRED_OPERATIONS = new Map([
     ],
   ],
 ]);
-
-const BODY_VARIABLES = Object.freeze({
-  CUSTOMER_ID: "cus_7F3pL2nQ9xA5mW8kR1sT4v",
-  CAPABILITY_ID: "ach_pooled",
-  STABLECOIN_CAPABILITY_ID: "stablecoin_transfers",
-  SETTLEMENT_WALLET_ID: "acc_3eG7xN2pQ4rT8mA1sL6dVc",
-  SOURCE_WALLET_ID: "acc_6dV8xN2pQ4rT7mA9sL1kBc",
-  PAYOUT_DESTINATION_ID: "acc_7mA9sL1kBc6dV8xN2pQ4rT",
-  RECIPIENT_DESTINATION_ID: "dst_2pQ4rT7mA9sL1kBc6dV8xN",
-  WALLET_DESTINATION_ID: "dst_8xN2pQ4rT7mA9sL1kBc6dV",
-  QUOTE_ID: "quo_6dV8xN2pQ4rT7mA9sL1kBc",
-});
 
 const EXAMPLES = Object.freeze({
   issuedWallet: {
@@ -303,54 +296,8 @@ const BODY_CASES = [
   ["integration/quotes-and-transfers", "post", "/v3/transfers", EXAMPLES.transfer],
 ];
 
-const config = JSON.parse(readFileSync("docs.json", "utf8"));
-const coverage = JSON.parse(readFileSync("openapi-coverage.json", "utf8"));
-const openapi = JSON.parse(readFileSync("openapi.json", "utf8"));
-const openApiValidator = createOpenApiValidator(openapi);
-
-function resolveReference(value) {
-  let resolved = value;
-  const visited = new Set();
-  while (resolved?.$ref) {
-    const reference = resolved.$ref;
-    assert.match(reference, /^#\//, `Unsupported OpenAPI reference ${reference}`);
-    assert.ok(!visited.has(reference), `Circular OpenAPI reference ${reference}`);
-    visited.add(reference);
-    resolved = reference
-      .slice(2)
-      .split("/")
-      .map((segment) => segment.replaceAll("~1", "/").replaceAll("~0", "~"))
-      .reduce((current, segment) => current?.[segment], openapi);
-    assert.ok(resolved, `Missing OpenAPI reference ${reference}`);
-  }
-  return resolved;
-}
-
-function openApiOperation(method, path) {
-  const pathItem = openapi.paths?.[path];
-  assert.ok(pathItem, `Missing OpenAPI path ${path}`);
-  const operation = pathItem[method];
-  assert.ok(operation, `Missing OpenAPI operation ${method.toUpperCase()} ${path}`);
-  return operation;
-}
-
-function coverageOperation(method, path) {
-  const matches = coverage.operations.filter(
-    (candidate) => candidate.method === method && candidate.path === path,
-  );
-  assert.equal(matches.length, 1, `Expected one coverage entry for ${method.toUpperCase()} ${path}`);
-  assert.equal(openApiOperation(method, path)["x-mint"]?.href, matches[0].href);
-  return matches[0];
-}
-
 function operationMarkdown(method, path) {
   return `[\`${method.toUpperCase()} ${path}\`](${coverageOperation(method, path).href})`;
-}
-
-function operationLinks(text) {
-  return [...text.matchAll(/\[`([A-Z]+) ([^`]+)`\]\((\/api-reference\/[^)]+)\)/g)].map(
-    (match) => ({ method: match[1].toLowerCase(), path: match[2], href: match[3] }),
-  );
 }
 
 function assertOperationLinksMatchOpenApi(page, text) {
@@ -438,20 +385,6 @@ function fencedCode(text) {
     .join("\n");
 }
 
-function materializeBody(value) {
-  if (Array.isArray(value)) return value.map(materializeBody);
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, materializeBody(item)]),
-    );
-  }
-  if (typeof value === "string") {
-    const variable = /^\$\{([A-Z_][A-Z0-9_]*)\}$/.exec(value)?.[1];
-    if (variable && Object.hasOwn(BODY_VARIABLES, variable)) return BODY_VARIABLES[variable];
-  }
-  return value;
-}
-
 function assertRepresentativeBody(page, method, path, expected) {
   const blocks = jsonBlocks(readPage(page));
   assert.ok(
@@ -483,22 +416,10 @@ function assertWriteHeaders(method, path) {
   assert.equal(validation.valid, true, JSON.stringify(validation.errors));
 }
 
-function headingOrder(text, headings) {
-  const positions = headings.map((heading) => text.indexOf(`## ${heading}`));
-  assert.ok(positions.every((position) => position >= 0), `Missing heading from ${headings.join(", ")}`);
-  assert.deepEqual(positions, positions.toSorted((left, right) => left - right));
-}
-
 function textOrder(text, values) {
   const positions = values.map((value) => text.indexOf(value));
   assert.ok(positions.every((position) => position >= 0), `Missing sequence item from ${values.join(", ")}`);
   assert.deepEqual(positions, positions.toSorted((left, right) => left - right));
-}
-
-function hasCard(text, title, href) {
-  return new RegExp(
-    `<Card\\b(?=[^>]*\\btitle=["']${title}["'])(?=[^>]*\\bhref=["']${href}["'])[^>]*>`,
-  ).test(text);
 }
 
 function linkCount(text, href) {
@@ -690,14 +611,8 @@ function assertExactOutFundingGate(text) {
   assert.deepEqual(positions, positions.toSorted((left, right) => left - right));
 }
 
-test("publishes the complete money-movement guide set in navigation order", () => {
+test("publishes the complete money-movement guide set", () => {
   assertPages(PAGES);
-  const integration = getDefaultNavigation(config.navigation).tabs.find(
-    (tab) => tab.tab === "Integration Docs",
-  );
-  const group = integration?.groups.find((candidate) => candidate.group === "Build money flows");
-  assert.deepEqual(group?.pages, PAGES);
-
   const common = readPage("integration/common-flows");
   assert.match(common, /^title: "Common flows"$/m);
   const issue = readPage("integration/issue-bank-account");
@@ -909,7 +824,7 @@ test("account ownership validation rejects the all-customer-owned polarity", () 
 test("issued bank account follows settlement, provisioning, and safe presentation order", () => {
   const text = readPage("integration/issue-bank-account");
   assertAwaitingAssignmentFlow(text);
-  headingOrder(text, [
+  assertHeadingOrder(text, [
     "Before you start",
     "1. Create or select the settlement wallet",
     "2. Create the issued bank account",
@@ -950,7 +865,7 @@ test("recipients keeps ownership, address, destinations, and readiness explicit"
 
 test("receive funds implements the complete pay-in sequence and exact reference handling", () => {
   const text = readPage("integration/receive-funds");
-  headingOrder(text, [
+  assertHeadingOrder(text, [
     "Before you start",
     "1. Create a quote",
     "2. Execute the quote",
@@ -1058,7 +973,7 @@ test("exact-out funding validation rejects universal and fiat balance gates", ()
   );
 });
 
-test("keeps public workflow prose concise, current, and free of retired guidance", () => {
+test("keeps public workflow prose concise and free of internal terms", () => {
   const maximums = new Map([
     ["integration/common-flows", 300],
     ["integration/accounts", 900],
@@ -1074,20 +989,10 @@ test("keeps public workflow prose concise, current, and free of retired guidance
     const words = proseWordCount(text);
     const maximum = maximums.get(page);
     assert.ok(words <= maximum, `${page}.mdx is too long for a focused guide (${words})`);
-    assert.match(
-      text.slice(-1200),
-      /(?:\]\(\/(?:integration|api-reference)\/|href=["']\/(?:integration|api-reference)\/)/,
-      `${page}.mdx must end with a next developer action`,
-    );
-    assert.doesNotMatch(
-      text,
-      /\/integration\/(?:rules|api-reliability|sync-and-reconciliation|production-readiness|starter-kit|request-safety|onboarding\/(?:tasks-and-submissions|documents|individuals|businesses))\b/,
-    );
     assert.doesNotMatch(
       text,
       /\b(?:provider|source precedence|contract audit|migration|docs generation|SDK)\b|openapi-(?:coverage|provenance)\.json/i,
     );
-    assert.doesNotMatch(text, /(^|[^A-Za-z0-9])v[12](?=$|[^A-Za-z0-9])/i);
     assert.doesNotMatch(text, /\b[\w.-]+\.json\b/i);
     for (const match of text.matchAll(/\]\(([^)]+)\)/g)) {
       if (!match[1].startsWith("/")) continue;

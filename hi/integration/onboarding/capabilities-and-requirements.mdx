@@ -432,7 +432,7 @@ Document answer में कम से कम एक ऐसी file शाम�
 
 ### API answers {#api-answers}
 
-वर्तमान revision के लिए एक पूर्ण answer set [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission) के साथ submit करें:
+वर्तमान revision के लिए answers [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission) के साथ submit करें। आप सभी answers एक साथ भेज सकते हैं, या जैसे-जैसे वे तैयार हों, batches में:
 
 ```bash Submit task answers
 curl --request POST \
@@ -460,14 +460,13 @@ JSON
 
 Swipelux reviewer को context देने के लिए, जैसे कि कोई document request से बिल्कुल मेल क्यों नहीं खाता, 1000 characters तक का एक optional top-level `note` जोड़ें। Swipelux शुरुआत और अंत के whitespace को हटा देता है और blank note को absent मानता है। Swipelux form link वाला note `400` लौटाता है। Note केवल Swipelux reviewers पढ़ते हैं। Submission या task के reads इसे नहीं लौटाते, और webhooks में यह शामिल नहीं होता।
 
-#### `allowPartial` के साथ valid answers रखें {#keep-valid-answers-with-allowpartial}
+#### Answers को batches में save करें {#keep-valid-answers-with-allowpartial}
 
-Default रूप से, एक refused answer पूरे request को fail कर देता है और Swipelux कुछ भी store नहीं करता। Response `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` या `409 absence_conflicts_with_profile` होता है। जब आप चाहते हैं कि Swipelux valid answers store करे और केवल invalid answers को refuse करे, तो `"allowPartial": true` जोड़ें:
+आपको पूरे task का उत्तर एक बार में देने की ज़रूरत नहीं है। Swipelux request के valid answers store करता है, invalid answers को refuse करता है, और unanswered requirements को open छोड़ता है। इस उदाहरण में, दो में से एक answer किसी unknown document का उल्लेख करता है:
 
-```json Partial submission request
+```json Submission with one invalid answer
 {
   "taskRevision": 3,
-  "allowPartial": true,
   "answers": [
     { "requirementId": "req_a", "answer": { "type": "text", "value": "Salary" } },
     { "requirementId": "req_b", "answer": { "type": "document", "documentIds": ["doc_unknown"] } }
@@ -475,11 +474,12 @@ Default रूप से, एक refused answer पूरे request को fail
 }
 ```
 
-Swipelux `data` में stored submission के साथ `201` लौटाता है, जिसमें केवल रखे गए answers होते हैं, और बाकी को `refusedAnswers` में सूचीबद्ध करता है:
+Swipelux `201` लौटाता है। `data` में stored answers होते हैं, `refusedAnswers` बाकी को सूचीबद्ध करता है, और `task` दिखाता है कि क्या अब भी open है:
 
-```json Partial submission response
+```json Submission response
 {
   "data": { "id": "sub_000000000000000001", "outcome": "in_review", "answers": [{ "requirementId": "req_a" }] },
+  "task": { "id": "tsk_000000000000000001", "revision": 4, "status": "action_required", "remainingRequirementIds": ["req_b"] },
   "refusedAnswers": [
     {
       "requirementId": "req_b",
@@ -490,6 +490,10 @@ Swipelux `data` में stored submission के साथ `201` लौटा�
   ]
 }
 ```
+
+`201` का मतलब है कि valid answers store हो गए हैं, यह नहीं कि task पूरा हो गया है। Customer को यह बताने से पहले कि काम पूरा हो गया है, `task.status` जाँचें, भले ही `task.remainingRequirementIds` खाली हो। जब उत्तर देने के लिए कुछ नहीं बचता, तो task अपने आप आगे बढ़ता है।
+
+अगला batch `taskRevision` के रूप में `task.revision` और नए `Idempotency-Key` के साथ भेजें। Timeout के बाद, उसी key और body के साथ फिर से प्रयास करें: replay मूल response लौटाता है।
 
 हर refused answer में इनमें से एक code होता है:
 
@@ -503,12 +507,12 @@ Swipelux `data` में stored submission के साथ `201` लौटा�
 
 आगे और codes जोड़े जा सकते हैं। Unknown code को `invalid` मानें। `message` कभी भी submitted value को नहीं दोहराता।
 
-`allowPartial` अन्य rules को ढीला नहीं करता:
+जब कोई भी answer store नहीं किया जा सकता, तो Swipelux `400 validation_error` लौटाता है, कुछ भी store नहीं करता, और हर refused answer को `errors[]` में सूचीबद्ध करता है, जिसका कारण `errors[].code` में होता है। ऐसा body जो खुद request schema में fail होता है, जैसे unknown field या गलत type, वह भी `400 validation_error` लौटाता है।
 
-- Request को अब भी हर उस requirement का उत्तर देना होगा जिसका उत्तर उसे field के बिना देना पड़ता। Unanswered open requirements अब भी `422 task_submission_incomplete` लौटाते हैं।
-- ऐसा body जो खुद request schema में fail होता है, जैसे unknown field या गलत type, अब भी `400 validation_error` लौटाता है।
-- जब कोई भी answer रखा नहीं जा सकता, तो Swipelux `400 validation_error` लौटाता है, कुछ भी store नहीं करता, और हर refused answer को `errors[]` में सूचीबद्ध करता है।
-- `refusedAnswers` ठीक तब मौजूद होता है, संभवतः खाली, जब request ने `"allowPartial": true` भेजा हो। उसी `Idempotency-Key` के साथ replay वही `refusedAnswers` लौटाता है।
+`allowPartial` deprecated है, इसलिए इसे न भेजें। दोनों values अब भी काम करती हैं, और दोनों में हर open requirement का उत्तर देना ज़रूरी है। किसी एक को छोड़ने पर `422 task_submission_incomplete` लौटता है। Individuals के लिए कुछ identity tasks एक subset स्वीकार करते हैं।
+
+- `"allowPartial": true`: Swipelux valid answers store करता है और बाकी को `refusedAnswers` में सूचीबद्ध करता है।
+- `"allowPartial": false`: एक refused answer पूरे request को fail कर देता है और Swipelux कुछ भी store नहीं करता। Response `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` या `409 absence_conflicts_with_profile` होता है।
 
 Refused answer को सुधारने से पहले task को फिर से पढ़ें। Refused requirement सामान्यतः अब भी `action_required` होता है, लेकिन document request का उत्तर record पर मौजूद किसी file से पहले ही दिया जा चुका हो सकता है। Corrections को नए `taskRevision` और नए `Idempotency-Key` के साथ submit करें। Conditional answer को उसे control करने वाले answer के साथ भेजें।
 

@@ -432,7 +432,7 @@ Pro pozdější načtení uloženého souboru zavolejte [`GET /v3/customers/{cus
 
 ### API odpovědi {#api-answers}
 
-Odešlete jednu kompletní sadu odpovědí pro aktuální revizi pomocí [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission):
+Odešlete odpovědi pro aktuální revizi pomocí [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission). Můžete je poslat všechny najednou, nebo po dávkách, jakmile bude každá připravena:
 
 ```bash Submit task answers
 curl --request POST \
@@ -460,14 +460,13 @@ Každé ID požadavku a typ odpovědi vezměte z nejnovějšího úkolu. Pokud A
 
 Chcete-li posuzovateli Swipelux poskytnout kontext, například proč dokument přesně neodpovídá požadavku, přidejte volitelné pole `note` na nejvyšší úrovni o délce až 1000 znaků. Swipelux ořízne úvodní a koncové mezery a prázdnou poznámku považuje za chybějící. Poznámka, která obsahuje odkaz na formulář Swipelux, vrátí `400`. Poznámku čtou pouze posuzovatelé Swipelux. Čtení odeslání ani úkolu ji nevrací a webhooky ji neobsahují.
 
-#### Ponechání platných odpovědí pomocí `allowPartial` {#keep-valid-answers-with-allowpartial}
+#### Ukládání odpovědí po dávkách {#keep-valid-answers-with-allowpartial}
 
-Ve výchozím nastavení jedna odmítnutá odpověď způsobí selhání celého požadavku a Swipelux nic neuloží. Odpovědí je `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` nebo `409 absence_conflicts_with_profile`. Přidejte `"allowPartial": true`, pokud chcete, aby Swipelux uložil platné odpovědi a odmítl jen ty neplatné:
+Na úkol nemusíte odpovědět najednou. Swipelux uloží platné odpovědi v požadavku, odmítne ty neplatné a nezodpovězené požadavky nechá otevřené. V tomto příkladu jedna ze dvou odpovědí odkazuje na neznámý dokument:
 
-```json Partial submission request
+```json Submission with one invalid answer
 {
   "taskRevision": 3,
-  "allowPartial": true,
   "answers": [
     { "requirementId": "req_a", "answer": { "type": "text", "value": "Salary" } },
     { "requirementId": "req_b", "answer": { "type": "document", "documentIds": ["doc_unknown"] } }
@@ -475,11 +474,12 @@ Ve výchozím nastavení jedna odmítnutá odpověď způsobí selhání celého
 }
 ```
 
-Swipelux vrátí `201` s uloženým odesláním v `data`, které obsahuje jen ponechané odpovědi, a ostatní uvede v `refusedAnswers`:
+Swipelux vrátí `201`. `data` obsahuje uložené odpovědi, `refusedAnswers` uvádí ostatní a `task` ukazuje, co je ještě otevřené:
 
-```json Partial submission response
+```json Submission response
 {
   "data": { "id": "sub_000000000000000001", "outcome": "in_review", "answers": [{ "requirementId": "req_a" }] },
+  "task": { "id": "tsk_000000000000000001", "revision": 4, "status": "action_required", "remainingRequirementIds": ["req_b"] },
   "refusedAnswers": [
     {
       "requirementId": "req_b",
@@ -490,6 +490,10 @@ Swipelux vrátí `201` s uloženým odesláním v `data`, které obsahuje jen po
   ]
 }
 ```
+
+`201` znamená, že platné odpovědi jsou uložené, ne že je úkol dokončený. Než zákazníkovi řeknete, že má hotovo, zkontrolujte `task.status`, i když je `task.remainingRequirementIds` prázdné. Jakmile není na co odpovídat, úkol se posune sám.
+
+Další dávku odešlete s `task.revision` jako `taskRevision` a s novým `Idempotency-Key`. Po vypršení časového limitu opakujte požadavek se stejným klíčem a tělem: opakování vrátí původní odpověď.
 
 Každá odmítnutá odpověď má jeden z těchto kódů:
 
@@ -503,12 +507,12 @@ Každá odmítnutá odpověď má jeden z těchto kódů:
 
 Mohou přibýt další kódy. Neznámý kód považujte za `invalid`. `message` nikdy neopakuje odeslanou hodnotu.
 
-`allowPartial` nezmírňuje ostatní pravidla:
+Pokud nelze uložit žádnou odpověď, Swipelux vrátí `400 validation_error`, nic neuloží a každou odmítnutou odpověď uvede v `errors[]` s důvodem v `errors[].code`. Tělo, které nesplňuje samotné schéma požadavku, například kvůli neznámému poli nebo nesprávnému typu, také vrací `400 validation_error`.
 
-- Požadavek musí stále odpovědět na každý požadavek, na který by musel odpovědět i bez tohoto pole. Nezodpovězené otevřené požadavky stále vrací `422 task_submission_incomplete`.
-- Tělo, které nesplňuje samotné schéma požadavku, například kvůli neznámému poli nebo nesprávnému typu, stále vrací `400 validation_error`.
-- Pokud nelze ponechat žádnou odpověď, Swipelux vrátí `400 validation_error`, nic neuloží a každou odmítnutou odpověď uvede v `errors[]`.
-- `refusedAnswers` je přítomno, případně prázdné, právě tehdy, když požadavek odeslal `"allowPartial": true`. Opakování se stejným `Idempotency-Key` vrátí stejné `refusedAnswers`.
+`allowPartial` je zastaralé, proto ho neposílejte. Obě hodnoty stále fungují a obě vyžadují odpověď na každý otevřený požadavek. Pokud některá chybí, vrátí se `422 task_submission_incomplete`. Některé úkoly ověření identity fyzických osob přijímají podmnožinu.
+
+- `"allowPartial": true`: Swipelux uloží platné odpovědi a ostatní uvede v `refusedAnswers`.
+- `"allowPartial": false`: jedna odmítnutá odpověď způsobí selhání celého požadavku a Swipelux nic neuloží. Odpovědí je `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` nebo `409 absence_conflicts_with_profile`.
 
 Než opravíte odmítnutou odpověď, znovu načtěte úkol. Odmítnutý požadavek je obvykle stále `action_required`, ale požadavek na dokument už může být zodpovězen evidovaným souborem. Opravy odešlete s novým `taskRevision` a novým `Idempotency-Key`. Podmíněnou odpověď odešlete společně s odpovědí, která ji řídí.
 

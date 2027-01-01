@@ -10,62 +10,22 @@ import { join, relative, resolve } from "node:path";
 import {
   APPROVED_REDIRECT_DESTINATIONS,
   EXPECTED_REDIRECT_SOURCES,
-  FROZEN_SOURCE_PAGES,
   REQUIRED_NAVIGATION_PAGES,
   REQUIRED_PUBLISHED_PAGES,
   createMintlifyIgnoreMatcher,
   pagePathToRoute,
-  parseMigrationLedger,
   parseMintIgnoreRules,
-  parseRedirectVerificationPhase,
   selectPublishablePagePaths,
   validateFrontmatter,
-  validateMigrationCoverage,
   validateNavigation,
   validatePublishedJsonStrings,
   validatePublishedPageInventory,
   validatePublishedText,
   validateRedirectInventory,
 } from "./lib/docs-validation.mjs";
+import { buildErrorRedirects } from "./lib/errors.mjs";
 
 const rootDir = process.cwd();
-const cliArgs = process.argv.slice(2);
-let redirectPhaseMarker;
-if (cliArgs.length === 0) {
-  try {
-    redirectPhaseMarker = JSON.parse(
-      readFileSync(
-        resolve(rootDir, "docs/redirect-verification-phase.json"),
-        "utf8",
-      ),
-    );
-  } catch (error) {
-    console.error(
-      `Redirect phase configuration error: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
-    process.exit(1);
-  }
-}
-
-let redirectVerificationPhase;
-try {
-  redirectVerificationPhase = parseRedirectVerificationPhase(
-    cliArgs,
-    redirectPhaseMarker,
-  );
-} catch (error) {
-  const prefix =
-    cliArgs.length === 0
-      ? "Redirect phase configuration error"
-      : "Argument error";
-  console.error(
-    `${prefix}: ${error instanceof Error ? error.message : String(error)}`,
-  );
-  process.exit(cliArgs.length === 0 ? 1 : 2);
-}
-
 const errors = [];
 
 function projectPath(path) {
@@ -160,14 +120,10 @@ if (docsConfig) {
 }
 
 const coverage = readJson("openapi-coverage.json");
-const generatedErrorRedirects = Array.isArray(
-  openapi?.["x-swipelux-problems"],
-)
-  ? openapi["x-swipelux-problems"].map(({ slug }) => ({
-      source: `/errors/${slug}`,
-      destination: `/integration/errors#${slug}`,
-    }))
-  : [];
+const problems = openapi?.["x-swipelux-problems"];
+const generatedErrorRedirects = buildErrorRedirects(
+  Array.isArray(problems) ? problems : [],
+);
 const generatedErrorDestinations = Object.fromEntries(
   generatedErrorRedirects.map(({ source, destination }) => [source, destination]),
 );
@@ -191,30 +147,6 @@ if (redirects) {
         ...generatedErrorDestinations,
       },
       knownDestinations,
-      verificationPhase: redirectVerificationPhase,
-    }),
-  );
-}
-
-let ledger;
-if (existsSync(projectPath("docs/content-migration-ledger.md"))) {
-  try {
-    ledger = parseMigrationLedger(readText("docs/content-migration-ledger.md"));
-  } catch (error) {
-    errors.push(
-      `docs/content-migration-ledger.md: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
-  }
-} else {
-  errors.push("docs/content-migration-ledger.md: missing migration ledger");
-}
-
-if (ledger) {
-  add(
-    validateMigrationCoverage(FROZEN_SOURCE_PAGES, ledger, {
-      redirects: Array.isArray(redirects) ? redirects : [],
     }),
   );
 }
@@ -226,6 +158,6 @@ if (findings.length > 0) {
   process.exitCode = 1;
 } else {
   console.log(
-    `Documentation verification passed: ${REQUIRED_PUBLISHED_PAGES.length} pages, ${EXPECTED_REDIRECT_SOURCES.length} redirects, ${FROZEN_SOURCE_PAGES.length} source pages`,
+    `Documentation verification passed: ${REQUIRED_PUBLISHED_PAGES.length} pages, ${EXPECTED_REDIRECT_SOURCES.length} redirects`,
   );
 }

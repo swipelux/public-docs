@@ -125,7 +125,7 @@ sequenceDiagram
 - 提交是**受审核约束的**：提交本身绝不会直接改变 capability 或 account 的状态，只有被接受才会。有一个例外：`profile` 类答案在提交时会直接写入客户档案（见 2.3）。提交后，请轮询 task 或其父资源。
 - `taskRevision`（对 task `revision` 的回显）是并发保护：如果自您读取以来 task 已发生变化，需重新读取并重建答案。
 - `absence` 是一等公民的答案（「我没有这个，因为……」），请使用它，而不要让 requirement 悬空。
-- 在 submission 上设置 `allowPartial: true` 会保存有效的回答，并在 `refusedAnswers` 中返回无效的回答，而不是让整个请求失败（2.3）。
+- submission 会保存有效的回答，并在 `refusedAnswers` 中返回无效的回答。您可以分多批回答一个 task（2.3）。
 - 仍处于 `in_review` 的 submission 可以在任何审核决定之前撤回并更正（2.3）。
 - `rejected` 通常意味着 task 结束。如果是托管验证拒绝了它，且该决定后来被撤销，task 可能会变为 `satisfied`，或变为 `action_required` 并重新开放新决定未回答的 requirement。请针对新的 `revision` 重新提交这些答案。
 
@@ -338,8 +338,8 @@ Submission 示例：
 ```
 
 - 答案类型：`profile`、`text`、`date`、`single_select`、`multi_select`、`boolean`、`attestation`、`document`、`resource_reference`、`absence`。每个 requirement 的 `request` 对象会告诉您它期望的类型。
-- 一次 submission 必须回答当前轮次中**每一个可作答的 requirement**，且携带您所读取的准确 `taskRevision`。遗漏任何一个都会返回 `422 task_submission_incomplete`。部分面向个人的身份验证任务接受只回答其中一部分。
-- 默认情况下，一个被拒绝的回答会使整个请求失败，且不会保存任何内容。响应为 `400 validation_error`、`400 invalid_document_reference` 或 `409 absence_conflicts_with_profile`。发送 `"allowPartial": true` 可保留有效的回答：`201` 响应会在 `refusedAnswers`（`requirementId`、`code`、`pointer`、`message`）中列出其余回答，`code` 为 `invalid`、`absence_conflicts_with_profile`、`invalid_document_reference` 或 `depends_on_refused_answer` 之一。请将未知代码视为 `invalid`。当没有任何回答可以保留时，响应为 `400 validation_error`，且不会保存任何内容。请参阅[API 答案](/cn/integration/onboarding/capabilities-and-requirements#keep-valid-answers-with-allowpartial)。
+- 一次 submission 可以回答当前轮次中**一个、多个或全部可作答的 requirement**，且须携带您所读取的准确 `taskRevision`。`201` 表示有效的回答已保存。在将 task 显示为已完成之前，请检查响应中的 `task.status` 和 `task.remainingRequirementIds`。
+- `201` 响应会在 `refusedAnswers`（`requirementId`、`code`、`pointer`、`message`）中列出未保存的回答，`code` 为 `invalid`、`absence_conflicts_with_profile`、`invalid_document_reference`、`documents_already_returned` 或 `depends_on_refused_answer` 之一。请将未知代码视为 `invalid`。当没有任何回答可以保留时，响应为 `400 validation_error`，原因在 `errors[].code` 中，且不会保存任何内容。请不要发送已弃用的 `allowPartial` 字段：设为 `false` 时，一个被拒绝或遗漏的回答会使整个请求失败。请参阅[API 答案](/cn/integration/onboarding/capabilities-and-requirements#keep-valid-answers-with-allowpartial)。
 - `profile` 类答案**直写生效**：它们通过常规校验路径更新客户档案，并立即重新评估引用相同 intake 工作的每个 capability。所有 requirement 都已满足的同级 intake task 会自动关闭。
 - Requirement 可能构成互斥分组（`alternativeKey`）：请仅在该组中提交其中之一。
 - `changes_requested` 会递增 `remediationRound` 并携带 `reviewFeedback`。请重新读取 task，并**用一个新的幂等性 key**再次提交。
@@ -530,7 +530,7 @@ v3 沙箱端到端地模拟审核循环：创建一个 task，向其提交，`re
 - [ ] `externalId` 按环境唯一，**归档并不释放**它，若您计划复用，请在 `DELETE` 前用 `PATCH` 清空。
 - [ ] 没有客户 `status` 字段，请按 capability 推导就绪状态。
 - [ ] `action_required` **与** `in_review` 都表示存在一个开放的 task。
-- [ ] submission 受审核约束（提交并不等于解锁），且必须以准确的 `taskRevision` 回答**每一个**可作答的 requirement。不匹配时请重新读取并重建。
+- [ ] submission 受审核约束（提交并不等于解锁），且需要准确的 `taskRevision`。不匹配时请重新读取并重建。`201` 之后可能仍有未完成的 requirement：请检查 `task.remainingRequirementIds`。
 - [ ] 没有 `task.*` webhook，每次提交后请轮询 task（或其父资源）。
 - [ ] `changes_requested` 的重试意味着重新读取 task、给出新答案，**并使用新的幂等性 key**。
 - [ ] 接受 submission 结果 `withdrawn`，并将未知的 `refusedAnswers[].code` 视为 `invalid`。

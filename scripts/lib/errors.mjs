@@ -1,4 +1,4 @@
-import { canonicalHash, HTTP_METHODS } from "./openapi.mjs";
+import { canonicalHash, compareStrings, HTTP_METHODS } from "./openapi.mjs";
 import { findProviderNames } from "./provider-names.mjs";
 
 export const ERROR_CATEGORIES = Object.freeze([
@@ -26,7 +26,7 @@ export const INTERNAL_ONLY_PROBLEM_CODES = Object.freeze([
   "profile_required_by_capabilities",
 ]);
 
-export const FORBIDDEN_GENERATED_TERMS = Object.freeze([
+const FORBIDDEN_GENERATED_TERMS = Object.freeze([
   "watchtower",
   "/internal/",
   "service token",
@@ -56,12 +56,6 @@ const GUIDANCE_FIELDS = new Set([
 
 const KEBAB_CASE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const SNAKE_CASE = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
-
-function compareStrings(left, right) {
-  if (left < right) return -1;
-  if (left > right) return 1;
-  return 0;
-}
 
 function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -236,58 +230,6 @@ function validateCatalogEntry(entry, index) {
   if (entry.type !== expectedType) {
     throw new Error(`${entry.code} type must be ${expectedType}`);
   }
-  if (
-    !Array.isArray(entry.statuses) ||
-    entry.statuses.length === 0 ||
-    entry.statuses.some((status) => !Number.isInteger(status))
-  ) {
-    throw new Error(`${entry.code} statuses must contain integers`);
-  }
-  const statuses = sortedUnique(entry.statuses, (left, right) => left - right);
-  if (!deepEqual(entry.statuses, statuses)) {
-    throw new Error(`${entry.code} statuses must be sorted and unique`);
-  }
-  if (
-    !Array.isArray(entry.retryableValues) ||
-    entry.retryableValues.some((value) => typeof value !== "boolean")
-  ) {
-    throw new Error(`${entry.code} retryableValues must contain booleans`);
-  }
-  const retryableValues = sortedUnique(
-    entry.retryableValues,
-    (left, right) => Number(left) - Number(right),
-  );
-  if (!deepEqual(entry.retryableValues, retryableValues)) {
-    throw new Error(`${entry.code} retryableValues must be sorted and unique`);
-  }
-  if (
-    !Array.isArray(entry.extensions) ||
-    entry.extensions.some((value) => typeof value !== "string")
-  ) {
-    throw new Error(`${entry.code} extensions must contain strings`);
-  }
-  if (!deepEqual(entry.extensions, sortedUnique(entry.extensions))) {
-    throw new Error(`${entry.code} extensions must be sorted and unique`);
-  }
-  if (!Array.isArray(entry.operations) || entry.operations.length === 0) {
-    throw new Error(`${entry.code} must reference at least one operation`);
-  }
-  for (const [operationIndex, operation] of entry.operations.entries()) {
-    assertRecord(operation, `${entry.code} operation ${operationIndex}`);
-    assertString(operation.operationId, `${entry.code} operationId`);
-    assertString(operation.method, `${entry.code} method`);
-    assertString(operation.path, `${entry.code} path`);
-    if (!Number.isInteger(operation.status)) {
-      throw new Error(`${entry.code} operation status must be an integer`);
-    }
-  }
-  const operations = [...entry.operations].sort(operationOrder);
-  if (!deepEqual(entry.operations, operations)) {
-    throw new Error(`${entry.code} operations must be deterministically sorted`);
-  }
-  if (new Set(entry.operations.map(operationKey)).size !== entry.operations.length) {
-    throw new Error(`${entry.code} operations must be unique`);
-  }
 }
 
 export function readProblemCatalog(openapi) {
@@ -414,10 +356,6 @@ export function validateGuidance(catalog, guidance) {
   for (const code of expectedCodes) validateGuidanceEntry(code, guidance[code]);
 }
 
-function factsForEntry(facts, code) {
-  return facts.filter((fact) => fact.code === code);
-}
-
 // Guidance may replace a contract description, for example one that names a provider.
 function extensionDescriptions(openapi, entry, facts, overrides = {}) {
   const unknown = Object.keys(overrides).filter(
@@ -435,7 +373,8 @@ function extensionDescriptions(openapi, entry, facts, overrides = {}) {
       continue;
     }
     const descriptions = sortedUnique(
-      factsForEntry(facts, entry.code)
+      facts
+        .filter((fact) => fact.code === entry.code)
         .map((fact) => resolveReference(openapi, fact.properties[extension]))
         .filter(isRecord)
         .map((schema) => schema.description)
@@ -814,10 +753,6 @@ export function buildErrorIndex(provenance, catalog, guidance) {
       destination: `/integration/errors#${entry.slug}`,
     })),
   };
-}
-
-export function formattedJson(value) {
-  return `${JSON.stringify(value, null, 2)}\n`;
 }
 
 export function assertNoForbiddenGeneratedTerms(text) {

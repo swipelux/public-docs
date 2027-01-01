@@ -432,7 +432,7 @@ Pour récupérer un fichier stocké ultérieurement, appelez [`GET /v3/customers
 
 ### Réponses API {#api-answers}
 
-Soumettez un ensemble complet de réponses pour la révision actuelle avec [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission) :
+Soumettez des réponses pour la révision actuelle avec [`POST /v3/customers/{customerId}/tasks/{taskId}/submissions`](/api-reference/task-submissions/create-customer-task-submission). Vous pouvez les envoyer toutes ensemble ou par lots, dès que chacune est prête :
 
 ```bash Submit task answers
 curl --request POST \
@@ -460,14 +460,13 @@ Prenez chaque ID d'exigence et type de réponse depuis la dernière tâche. Si l
 
 Pour donner du contexte à l'examinateur Swipelux, par exemple pourquoi un document ne correspond pas exactement à la demande, ajoutez un `note` facultatif de premier niveau d'au plus 1000 caractères. Swipelux supprime les espaces de début et de fin et traite une note vide comme absente. Une note contenant un lien vers un formulaire Swipelux renvoie `400`. Seuls les examinateurs Swipelux lisent la note. Les lectures de la soumission ou de la tâche ne la renvoient pas, et les webhooks ne l'incluent pas.
 
-#### Conserver les réponses valides avec `allowPartial` {#keep-valid-answers-with-allowpartial}
+#### Enregistrer les réponses par lots {#keep-valid-answers-with-allowpartial}
 
-Par défaut, une réponse refusée fait échouer toute la requête et Swipelux n'enregistre rien. La réponse est `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` ou `409 absence_conflicts_with_profile`. Ajoutez `"allowPartial": true` si vous voulez que Swipelux enregistre les réponses valides et refuse uniquement les réponses invalides :
+Vous n'avez pas à répondre à toute la tâche en une fois. Swipelux enregistre les réponses valides d'une requête, refuse les réponses invalides et laisse ouvertes les exigences sans réponse. Dans cet exemple, l'une des deux réponses fait référence à un document inconnu :
 
-```json Partial submission request
+```json Submission with one invalid answer
 {
   "taskRevision": 3,
-  "allowPartial": true,
   "answers": [
     { "requirementId": "req_a", "answer": { "type": "text", "value": "Salary" } },
     { "requirementId": "req_b", "answer": { "type": "document", "documentIds": ["doc_unknown"] } }
@@ -475,11 +474,12 @@ Par défaut, une réponse refusée fait échouer toute la requête et Swipelux n
 }
 ```
 
-Swipelux renvoie `201` avec la soumission enregistrée dans `data`, qui ne contient que les réponses conservées, et liste les autres dans `refusedAnswers` :
+Swipelux renvoie `201`. `data` contient les réponses enregistrées, `refusedAnswers` liste les autres et `task` montre ce qui reste ouvert :
 
-```json Partial submission response
+```json Submission response
 {
   "data": { "id": "sub_000000000000000001", "outcome": "in_review", "answers": [{ "requirementId": "req_a" }] },
+  "task": { "id": "tsk_000000000000000001", "revision": 4, "status": "action_required", "remainingRequirementIds": ["req_b"] },
   "refusedAnswers": [
     {
       "requirementId": "req_b",
@@ -490,6 +490,10 @@ Swipelux renvoie `201` avec la soumission enregistrée dans `data`, qui ne conti
   ]
 }
 ```
+
+Un `201` signifie que les réponses valides sont enregistrées, pas que la tâche est terminée. Vérifiez `task.status` avant d'annoncer à un client qu'il a terminé, même si `task.remainingRequirementIds` est vide. La tâche avance d'elle-même lorsqu'il ne reste rien à répondre.
+
+Envoyez le lot suivant avec `task.revision` comme `taskRevision` et un nouvel `Idempotency-Key`. Après un délai d'attente dépassé, relancez avec la même clé et le même corps : la relance renvoie la réponse d'origine.
 
 Chaque réponse refusée porte l'un de ces codes :
 
@@ -503,12 +507,12 @@ Chaque réponse refusée porte l'un de ces codes :
 
 D'autres codes peuvent être ajoutés. Traitez un code inconnu comme `invalid`. `message` ne répète jamais la valeur soumise.
 
-`allowPartial` n'assouplit pas les autres règles :
+Lorsqu'aucune réponse ne peut être enregistrée, Swipelux renvoie `400 validation_error`, n'enregistre rien et liste chaque réponse refusée dans `errors[]`, avec la raison dans `errors[].code`. Un corps qui ne respecte pas le schéma de la requête lui-même, par exemple un champ inconnu ou un type incorrect, renvoie aussi `400 validation_error`.
 
-- La requête doit toujours répondre à chaque exigence à laquelle elle devrait répondre sans ce champ. Les exigences ouvertes sans réponse renvoient toujours `422 task_submission_incomplete`.
-- Un corps qui ne respecte pas le schéma de la requête lui-même, par exemple un champ inconnu ou un type incorrect, renvoie toujours `400 validation_error`.
-- Lorsqu'aucune réponse ne peut être conservée, Swipelux renvoie `400 validation_error`, n'enregistre rien et liste chaque réponse refusée dans `errors[]`.
-- `refusedAnswers` est présent, éventuellement vide, exactement lorsque la requête a envoyé `"allowPartial": true`. Une relance avec le même `Idempotency-Key` renvoie les mêmes `refusedAnswers`.
+`allowPartial` est obsolète : ne l'envoyez pas. Les deux valeurs fonctionnent toujours, et toutes deux exigent une réponse à chaque exigence ouverte. Une requête qui en omet une renvoie `422 task_submission_incomplete`. Certaines tâches d'identité pour les particuliers acceptent un sous-ensemble.
+
+- `"allowPartial": true` : Swipelux enregistre les réponses valides et liste les autres dans `refusedAnswers`.
+- `"allowPartial": false` : une réponse refusée fait échouer toute la requête et Swipelux n'enregistre rien. La réponse est `400 validation_error`, `400 invalid_document_reference`, `400 documents_already_returned` ou `409 absence_conflicts_with_profile`.
 
 Avant de corriger une réponse refusée, relisez la tâche. Une exigence refusée reste normalement `action_required`, mais une demande de document peut déjà être satisfaite par un fichier enregistré. Soumettez les corrections avec le nouveau `taskRevision` et un nouvel `Idempotency-Key`. Envoyez une réponse conditionnelle avec la réponse qui la contrôle.
 

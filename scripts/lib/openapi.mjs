@@ -2,19 +2,19 @@ import { createHash } from "node:crypto";
 import { syntheticExampleChanges } from "./synthetic-examples.mjs";
 
 export const SOURCE_SHA256 =
-  "8e1638c6b9f0c64bb494f2ace46ad365ef0a84935203fe4b795ddf913a452b21";
-export const SOURCE_BASENAME = "openapi-v3-20fa4fe.json";
+  "7cb7c045f15305408589c22442bc1dce850139a93937d891bf7a2edfacacab75";
+export const SOURCE_BASENAME = "openapi-v3-f750074.json";
 export const SOURCE_REPOSITORY = "swipelux/wallet-infrastructure";
-export const SOURCE_COMMIT = "20fa4fe1b4d27b77d93e8bb36e0d36728f7d982b";
+export const SOURCE_COMMIT = "f750074992d0f04c075f1db82b716ab8e6a08746";
 export const SOURCE_ROUTE = "/openapi-v3.json";
 export const EXPECTED_OUTPUT_SHA256 =
-  "be6c4f2dc2c06c6ccd2e71a8a374593ea004384f11a5bd02cf9261def88bd2c1";
+  "eb3b35df843ae19f5be7997e3871863be060cee2f41829d86811af288c70efff";
 export const EXPECTED_COVERAGE_SHA256 =
-  "1db00ced8d13995de457282873980072a2e2df1d4ab731e9347f9c542b17a1c2";
+  "9bf0660aac79f4131aa5be08755f72e0329f6a5acd99b3fa336bb5abefb30880";
 export const EXPECTED_TRANSFORMATIONS_SHA256 =
-  "f5939220d7778c155309ea57006534bef1fe08303afd6cf950b844d861240d2b";
+  "13029d63038b23ebc8159137adccbfe582d077172c570a52107ef34923c2d243";
 // Public API preparation timestamp, normalized to UTC whole seconds.
-export const APPROVED_GENERATED_AT = "2026-12-27T16:58:00.000Z";
+export const APPROVED_GENERATED_AT = "2026-12-30T21:30:00.000Z";
 export const HTTP_METHODS = new Set([
   "get",
   "post",
@@ -30,27 +30,12 @@ export const PREPARATION_VERSION = "1.6.0";
 export const EXPECTED_OPENAPI_COUNTS = Object.freeze({
   paths: 62,
   operations: 89,
-  schemas: 98,
+  schemas: 90,
   webhooks: 14,
 });
 const CUSTOMER_WEBHOOKS = ["customer.created", "customer.updated"];
 // uploadToken authenticates POST /v3/documents/direct-upload.
 const PUBLIC_SECURITY_SCHEMES = Object.freeze(["apiKey", "uploadToken"]);
-const LEGACY_VERSION_PATTERN = /(^|[^A-Za-z0-9])v[12](?=$|[^A-Za-z0-9])/i;
-const LEGACY_REFERENCE_REASON =
-  "Remove legacy API version references from the public contract.";
-const LEGACY_REFERENCE_REWRITES = Object.freeze([
-  {
-    pointer: "/paths/~1v3~1customers~1{customerId}~1documents/post/description",
-    value:
-      "Uploads one PDF, JPEG, PNG, WebP, or HEIF/HEIC document up to 25 MB. Send multipart file bytes, or consume a fresh customer-scoped opaque storageKey returned by the direct-upload flow. Returns metadata for task submissions.",
-  },
-  {
-    pointer:
-      "/paths/~1v3~1customers~1{customerId}~1documents/post/requestBody/content/application~1json/schema/properties/storageKey/description",
-    value: "Opaque storageKey returned by the direct-upload flow.",
-  },
-]);
 const PUBLIC_V3_COMPATIBILITY_PATHS = new Set([
   "/kyc/redirect/{customerId}/{taskId}/{verificationSessionId}",
 ]);
@@ -133,12 +118,6 @@ const PLAIN_LANGUAGE_REWRITES = Object.freeze([
       "/paths/~1v3~1customers~1{customerId}~1tasks~1{taskId}~1submissions/get/description",
     from: "Lists redacted submission summaries without answer values, alternatives, or document ids.",
     to: "Lists submission summaries. Answer values, alternatives, and document ids are omitted.",
-  },
-  {
-    pointer:
-      "/paths/~1v3~1customers~1{customerId}~1tasks~1{taskId}~1submissions/post/description",
-    from: "Creates one immutable direct-submission attempt for the task's current remediation round.",
-    to: "Creates one direct submission for the task's current round. A submission can't be changed after it is created.",
   },
   {
     pointer:
@@ -334,7 +313,7 @@ function validateXMint(operation, label) {
   }
 }
 
-function compareStrings(left, right) {
+export function compareStrings(left, right) {
   if (left < right) return -1;
   if (left > right) return 1;
   return 0;
@@ -412,7 +391,7 @@ export function compareCoverage(expected, actual) {
   }
 }
 
-function escapePointerSegment(segment) {
+export function escapePointerSegment(segment) {
   return segment.replaceAll("~", "~0").replaceAll("/", "~1");
 }
 
@@ -501,15 +480,10 @@ function pointerHash(state) {
 }
 
 function addReplacement(spec, transformations, pointer, value, reason) {
-  const before = pointerState(spec, pointer);
-  if (!before.exists) throw new Error(`Missing transformation source: ${pointer}`);
-  setPointer(spec, pointer, value);
-  transformations.push({
-    pointer,
-    reason,
-    beforeHash: pointerHash(before),
-    afterHash: canonicalHash(value),
-  });
+  if (!pointerState(spec, pointer).exists) {
+    throw new Error(`Missing transformation source: ${pointer}`);
+  }
+  addValue(spec, transformations, pointer, value, reason);
 }
 
 function addDeletion(spec, transformations, pointer, reason) {
@@ -816,6 +790,17 @@ function unreleasedDestinationTransformations(spec) {
     }
   }
 
+  (spec?.["x-swipelux-payment-methods"] ?? []).forEach((method, index) => {
+    const kept = method.destinationTypes.filter(
+      (type) => !UNRELEASED_DESTINATION_TYPES.includes(type),
+    );
+    if (kept.length === method.destinationTypes.length) return;
+    transformations.push({
+      pointer: `/x-swipelux-payment-methods/${index}/destinationTypes`,
+      value: kept,
+    });
+  });
+
   for (const item of transformations) {
     if (
       transformations.some(
@@ -954,9 +939,6 @@ function optionalTransformationReason(pointer) {
   ) {
     return PUBLIC_EXAMPLE_REASON;
   }
-  if (LEGACY_REFERENCE_REWRITES.some((rewrite) => rewrite.pointer === pointer)) {
-    return LEGACY_REFERENCE_REASON;
-  }
   if (PLAIN_LANGUAGE_REWRITES.some((rewrite) => rewrite.pointer === pointer)) {
     return PLAIN_LANGUAGE_REASON;
   }
@@ -971,6 +953,7 @@ function optionalTransformationReason(pointer) {
     /^\/(?:paths|webhooks|components\/schemas)\/.+\/(?:oneOf|anyOf|(?:properties\/(?:type|destinationTypes\/items)|parameters\/\d+\/schema)\/enum)$/.test(
       pointer,
     ) ||
+    /^\/x-swipelux-payment-methods\/\d+\/destinationTypes$/.test(pointer) ||
     UNRELEASED_DESTINATION_REWRITES.some((rewrite) => rewrite.pointer === pointer)
   ) {
     return UNRELEASED_DESTINATION_REASON;
@@ -1083,6 +1066,17 @@ function compareCanonical(label, source, prepared) {
   }
 }
 
+function assertAfterHash(spec, pointer, { afterHash }) {
+  const after = pointerState(spec, pointer);
+  if (after.exists) {
+    if (afterHash !== canonicalHash(after.value)) {
+      throw new Error(`afterHash does not match prepared output at ${pointer}`);
+    }
+  } else if (afterHash !== null) {
+    throw new Error(`Deleted transformation must have null afterHash at ${pointer}`);
+  }
+}
+
 export function compareSourceToPrepared(source, prepared, transformations) {
   const records = validateTransformationSet(source, transformations);
   const heldBack = heldBackSource(source, transformations);
@@ -1141,17 +1135,10 @@ export function compareSourceToPrepared(source, prepared, transformations) {
       item.reason === UNRELEASED_DESTINATION_REASON ? source : heldBack,
       pointer,
     );
-    const after = pointerState(prepared, pointer);
     if (item.beforeHash !== pointerHash(before)) {
       throw new Error(`beforeHash does not match source at ${pointer}`);
     }
-    if (after.exists) {
-      if (item.afterHash !== canonicalHash(after.value)) {
-        throw new Error(`afterHash does not match prepared output at ${pointer}`);
-      }
-    } else if (item.afterHash !== null) {
-      throw new Error(`Deleted transformation must have null afterHash at ${pointer}`);
-    }
+    assertAfterHash(prepared, pointer, item);
   }
 
   const replayed = structuredClone(heldBack);
@@ -1424,14 +1411,7 @@ export function verifyPreparedTransformations(spec, transformations) {
   const records = validateTransformationSet(spec, transformations);
 
   for (const [pointer, item] of records) {
-    const after = pointerState(spec, pointer);
-    if (after.exists) {
-      if (item.afterHash !== canonicalHash(after.value)) {
-        throw new Error(`afterHash does not match prepared output at ${pointer}`);
-      }
-    } else if (item.afterHash !== null) {
-      throw new Error(`Deleted transformation must have null afterHash at ${pointer}`);
-    }
+    assertAfterHash(spec, pointer, item);
   }
 }
 
@@ -1463,10 +1443,6 @@ export function assertOpenApiCounts(spec, expectedCounts) {
     throw new Error("Each webhook must contain exactly one HTTP operation");
   }
   return counts;
-}
-
-export function assertExpectedOpenApiCounts(spec) {
-  return assertOpenApiCounts(spec, EXPECTED_OPENAPI_COUNTS);
 }
 
 export function sanitizeRecordedPublicExamples(spec, transformations) {
@@ -1546,18 +1522,6 @@ export function prepareOpenApi(
     "/components/securitySchemes/serviceToken",
     "Remove non-public service-token authentication from the public contract.",
   );
-
-  for (const { pointer, value } of LEGACY_REFERENCE_REWRITES) {
-    const current = pointerState(spec, pointer);
-    if (
-      !current.exists ||
-      typeof current.value !== "string" ||
-      !LEGACY_VERSION_PATTERN.test(current.value)
-    ) {
-      continue;
-    }
-    addReplacement(spec, transformations, pointer, value, LEGACY_REFERENCE_REASON);
-  }
 
   for (const name of CUSTOMER_WEBHOOKS) {
     const base = `/webhooks/${escapePointerSegment(name)}/post/requestBody/content/application~1json`;
