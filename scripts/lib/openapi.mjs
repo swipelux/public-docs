@@ -2,19 +2,19 @@ import { createHash } from "node:crypto";
 import { syntheticExampleChanges } from "./synthetic-examples.mjs";
 
 export const SOURCE_SHA256 =
-  "7cb7c045f15305408589c22442bc1dce850139a93937d891bf7a2edfacacab75";
-export const SOURCE_BASENAME = "openapi-v3-f750074.json";
+  "03ab1468f5d4c8671f9b729a37b34b4efcdeca225fd513878217307743d72143";
+export const SOURCE_BASENAME = "openapi-v3-54a8e0c.json";
 export const SOURCE_REPOSITORY = "swipelux/wallet-infrastructure";
-export const SOURCE_COMMIT = "f750074992d0f04c075f1db82b716ab8e6a08746";
+export const SOURCE_COMMIT = "54a8e0cc2f0755997713705a3b9eafbc676042a2";
 export const SOURCE_ROUTE = "/openapi-v3.json";
 export const EXPECTED_OUTPUT_SHA256 =
-  "eb3b35df843ae19f5be7997e3871863be060cee2f41829d86811af288c70efff";
+  "9d98e49e1cf492e085fc018a96e15f369f8de80eb57f4a6649ff7a026f1aebfd";
 export const EXPECTED_COVERAGE_SHA256 =
-  "9bf0660aac79f4131aa5be08755f72e0329f6a5acd99b3fa336bb5abefb30880";
+  "c8842efb2c495496e849062914ff96f35ebb40bf9f66bcf87e821ee40d9fd83d";
 export const EXPECTED_TRANSFORMATIONS_SHA256 =
-  "13029d63038b23ebc8159137adccbfe582d077172c570a52107ef34923c2d243";
+  "0f8adfb1f6fb80934cb1c3565cb580a4d7394943f86ba47548aede67d4c26404";
 // Public API preparation timestamp, normalized to UTC whole seconds.
-export const APPROVED_GENERATED_AT = "2026-12-30T21:30:00.000Z";
+export const APPROVED_GENERATED_AT = "2027-01-01T12:20:00.000Z";
 export const HTTP_METHODS = new Set([
   "get",
   "post",
@@ -208,20 +208,20 @@ const UNRELEASED_DESTINATION_TYPES = Object.freeze(["ted"]);
 const UNRELEASED_DESTINATION_REWRITES = Object.freeze([
   {
     pointer: "/paths/~1v3~1recipients~1banks/get/description",
-    from: "Lists the Nigerian banks (`country=NG`) a `nip` recipient destination can name in `details.bankId`, and the Colombian banks (`country=CO`) a `pse` destination can name in `details.bankCode`. For Brazil (`country=BR`), `type=pix_safe` lists the ids a `pix_safe` destination takes in `details.bankCode` and `type=ted` lists the ids a `ted` destination takes there.",
-    to: "Lists the Nigerian banks (`country=NG`) a `nip` recipient destination can name in `details.bankId`, the Colombian banks (`country=CO`) a `pse` destination can name in `details.bankCode`, and the Brazilian banks (`country=BR`) a `pix_safe` destination can name in `details.bankCode`.",
+    from: "Lists the Nigerian banks (`country=NG`) a `nip` recipient destination can name in `details.bankId`, and the Colombian banks (`country=CO`) a `pse` destination can name in `details.bankCode`. For Brazil (`country=BR`), `type=pix_safe` lists the ids a `pix_safe` destination takes in `details.bankCode` and `type=ted` lists the ids a `ted` destination takes there. For every other listed country, `type` names the destination type, and the list holds the banks and wallet operators its `details.institutionId` can name.",
+    to: "Lists the Nigerian banks (`country=NG`) a `nip` recipient destination can name in `details.bankId`, the Colombian banks (`country=CO`) a `pse` destination can name in `details.bankCode`, and the Brazilian banks (`country=BR`) a `pix_safe` destination can name in `details.bankCode`. For every other listed country, `type` names the destination type, and the list holds the banks and wallet operators its `details.institutionId` can name.",
   },
   {
     pointer:
       "/paths/~1v3~1recipients~1banks/get/parameters/1/schema/description",
-    from: "Destination type the Brazilian bank ids are for: `pix_safe` (default) or `ted`. Only `BR` uses it.",
-    to: "Destination type the Brazilian bank ids are for: `pix_safe`, the default. Only `BR` uses it.",
+    from: "Destination type the bank ids are for. For `BR`: `pix_safe` (default) or `ted`. For every other country but `NG` and `CO`, the destination type whose `details.institutionId` takes the id.",
+    to: "Destination type the bank ids are for. For `BR`: `pix_safe`, the default. For every other country but `NG` and `CO`, the destination type whose `details.institutionId` takes the id.",
   },
   {
     pointer:
       "/paths/~1v3~1recipients~1banks/get/responses/200/content/application~1json/schema/properties/data/items/properties/id/description",
-    from: "Opaque bank id. Send it as `details.bankId` on a `nip` destination or `details.bankCode` on a `pse`, `pix_safe` or `ted` destination.",
-    to: "Opaque bank id. Send it as `details.bankId` on a `nip` destination or `details.bankCode` on a `pse` or `pix_safe` destination.",
+    from: "Opaque bank id. Send it as `details.bankId` on a `nip` destination, `details.bankCode` on a `pse`, `pix_safe` or `ted` destination, or `details.institutionId` on the destination type it was listed for.",
+    to: "Opaque bank id. Send it as `details.bankId` on a `nip` destination, `details.bankCode` on a `pse` or `pix_safe` destination, or `details.institutionId` on the destination type it was listed for.",
   },
 ]);
 
